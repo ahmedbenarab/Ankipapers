@@ -307,7 +307,13 @@ def sync_question_tags(tags: List[str], wanted: Iterable[str], heads: Iterable[s
 # ─── Overrides on folders ───────────────────────────────────────────────
 
 def _folder_settings_path(papers_root: str, folder_path: str) -> str:
-    return os.path.join(papers_root, *[p for p in (folder_path or "").split("/") if p], FOLDER_SETTINGS_NAME)
+    """The settings file inside a folder's directory, named the way
+    core/storage.py names folder directories (unsafe characters replaced)."""
+    try:
+        from .storage import folder_dir_path
+        return os.path.join(folder_dir_path(folder_path, papers_root), FOLDER_SETTINGS_NAME)
+    except ImportError:  # loaded on its own by a test
+        return os.path.join(papers_root, *[p for p in (folder_path or "").split("/") if p], FOLDER_SETTINGS_NAME)
 
 
 def _read_folder_settings(path: str) -> Dict:
@@ -319,15 +325,88 @@ def _read_folder_settings(path: str) -> Dict:
         return {}
 
 
+# ─── The synced copy ────────────────────────────────────────────────────
+# The settings file lives on this computer's disk, and the disk isn't synced.
+# So every folder's overrides are also kept in the collection, by folder path,
+# which AnkiWeb syncs like the papers themselves. The file wins when it
+# exists; on another computer, where it doesn't yet, the synced copy is used.
+
+COLLECTION_KEY = "ankipapers.folder_tag_shortcuts.v1"
+
+
+def _synced_map() -> Dict[str, Dict]:
+    try:
+        from .storage import _collection_get
+    except ImportError:
+        return {}
+    data = _collection_get(COLLECTION_KEY, {})
+    return dict(data) if isinstance(data, dict) else {}
+
+
+def _save_synced_map(data: Dict[str, Dict]) -> None:
+    try:
+        from .storage import _collection_set
+    except ImportError:
+        return
+    _collection_set(COLLECTION_KEY, data)
+
+
+def _set_synced(folder_path: str, overrides: Dict) -> None:
+    data = _synced_map()
+    key = (folder_path or "").strip("/")
+    if overrides["tags"] or overrides["old"]:
+        data[key] = overrides
+    elif key in data:
+        del data[key]
+    else:
+        return
+    _save_synced_map(data)
+
+
+def rekey_folder_overrides(old_path: str, new_path: str) -> None:
+    """A folder was renamed or moved: its synced overrides, and those of the
+    folders inside it, follow it. Where the new path already had some (two
+    folders merged), merge_overrides decides."""
+    old_path, new_path = (old_path or "").strip("/"), (new_path or "").strip("/")
+    data = _synced_map()
+    moved = {k: v for k, v in data.items() if k == old_path or k.startswith(old_path + "/")}
+    if not moved or old_path == new_path:
+        return
+    for k, v in moved.items():
+        del data[k]
+    for k, v in moved.items():
+        nk = new_path + k[len(old_path):]
+        data[nk] = merge_overrides(data.get(nk), v) if nk in data else clean_overrides(v)
+    _save_synced_map(data)
+
+
+def drop_folder_overrides(folder_path: str) -> None:
+    """A folder was deleted: forget its synced overrides and its sub-folders'."""
+    path = (folder_path or "").strip("/")
+    data = _synced_map()
+    keep = {k: v for k, v in data.items() if not (k == path or k.startswith(path + "/"))}
+    if len(keep) != len(data):
+        _save_synced_map(keep)
+
+
 def get_folder_overrides(papers_root: str, folder_path: str) -> Dict:
-    """The overrides set on this folder itself."""
+    """The overrides set on this folder itself: its settings file, or the
+    synced copy when this computer has no file for it."""
     path = _folder_settings_path(papers_root, folder_path)
-    return clean_overrides(_read_folder_settings(path).get("tag_shortcuts"))
+    synced = _synced_map().get((folder_path or "").strip("/"))
+    if os.path.exists(path):
+        own = clean_overrides(_read_folder_settings(path).get("tag_shortcuts"))
+        # A file written before the synced copy existed (or edited by hand):
+        # bring the synced copy up to date, once.
+        if own != clean_overrides(synced):
+            _set_synced(folder_path, own)
+        return own
+    return clean_overrides(synced)
 
 
 def set_folder_overrides(papers_root: str, folder_path: str, overrides: Optional[Dict]) -> None:
-    """Store this folder's overrides; none at all clears them (and the file,
-    if nothing else is in it)."""
+    """Store this folder's overrides, in its settings file and in the synced
+    copy; none at all clears them (and the file, if nothing else is in it)."""
     path = _folder_settings_path(papers_root, folder_path)
     data = _read_folder_settings(path)
     data.pop("qbank_prefix", None)   # the single prefix the table replaced
@@ -342,6 +421,40 @@ def set_folder_overrides(papers_root: str, folder_path: str, overrides: Optional
             json.dump(data, f, indent=2)
     elif os.path.exists(path):
         os.remove(path)
+    _set_synced(folder_path, o)
+
+
+def merge_overrides(kept: Optional[Dict], moved: Optional[Dict]) -> Dict:
+    """Two folders' overrides become one when a folder is merged into another.
+
+    The destination's (`kept`) win; a shortcut only the moved folder set
+    keeps its tag. A moved tag that loses, and every earlier name of either,
+    goes to "old", so the next Generate moves those cards to the tag in force.
+    """
+    a, b = clean_overrides(kept), clean_overrides(moved)
+    tags = dict(a["tags"])
+    old = a["old"] + b["old"]
+    for sc, tag in b["tags"].items():
+        if sc not in tags:
+            tags[sc] = tag
+        elif tags[sc].lower() != tag.lower():
+            old.append(tag)
+    return clean_overrides({"tags": tags, "old": old})
+
+
+def merge_folder_settings_file(src_path: str, dst_path: str) -> None:
+    """Fold the settings file of a folder being merged (src_path) into the
+    destination's (dst_path). Raises OSError if the result can't be written."""
+    src, dst = _read_folder_settings(src_path), _read_folder_settings(dst_path)
+    merged = merge_overrides(dst.get("tag_shortcuts"), src.get("tag_shortcuts"))
+    for key, value in src.items():
+        dst.setdefault(key, value)
+    if merged["tags"] or merged["old"]:
+        dst["tag_shortcuts"] = merged
+    else:
+        dst.pop("tag_shortcuts", None)
+    with open(dst_path, "w", encoding="utf-8") as f:
+        json.dump(dst, f, indent=2)
 
 
 def folder_layers(papers_root: str, folder_path: str) -> List[Dict]:

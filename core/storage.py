@@ -17,7 +17,12 @@ import time
 from typing import List, Dict, Optional, Any
 
 from .paper import Paper, CardReference
-from .qbank import FOLDER_SETTINGS_NAME
+from .qbank import (
+    FOLDER_SETTINGS_NAME,
+    drop_folder_overrides,
+    merge_folder_settings_file,
+    rekey_folder_overrides,
+)
 
 COLLECTION_PAPERS_KEY = "ankipapers.papers.v1"
 COLLECTION_FOLDERS_KEY = "ankipapers.folders.v1"
@@ -592,6 +597,7 @@ def move_folder_structure(
     # Move the directory itself, with everything in it (sub-folders, pictures,
     # files you added in Finder), before the papers are re-saved below.
     move_folder_dir(folder_path, new_path)
+    rekey_folder_overrides(folder_path, new_path)   # the synced Tag Shortcuts follow it
 
     for paper in list_papers():
         fp = paper.folder_path or ""
@@ -655,6 +661,7 @@ def delete_folder_structure(folder_path: str) -> Optional[str]:
     # Now that nothing is left inside, remove the directory itself. If anything
     # unexpected remains, the directory stays and the files stay with it.
     prune_folder_dir(folder_path)
+    drop_folder_overrides(folder_path)
     return None
 
 
@@ -693,6 +700,7 @@ def rename_folder_structure(old_path: str, new_name: str) -> Optional[str]:
     target["name"] = new_name
     _remap_subtree_after_rename(target, old_path, new_path)
     move_folder_dir(old_path, new_path)   # rename the directory itself, contents and all
+    rekey_folder_overrides(old_path, new_path)   # the synced Tag Shortcuts follow it
 
     for paper in list_papers():
         fp = paper.folder_path or ""
@@ -1222,9 +1230,18 @@ def _merge_dir(src: str, dst: str) -> None:
                 os.rmdir(s)
             except OSError:
                 pass  # something stayed behind rather than overwrite; keep it
-        elif name in (".DS_Store", FOLDER_SETTINGS_NAME):
+        elif name == FOLDER_SETTINGS_NAME:
+            # Both folders have their own Tag Shortcuts: keep the destination's,
+            # add any shortcut only the moved folder set, and remember the tags
+            # that lost so the next Generate moves the cards off them.
             try:
-                os.remove(s)  # Finder's view / folder settings; the destination has its own
+                merge_folder_settings_file(s, d)
+                os.remove(s)
+            except OSError:
+                pass
+        elif name == ".DS_Store":
+            try:
+                os.remove(s)  # Finder's view settings; the destination has its own
             except OSError:
                 pass
 

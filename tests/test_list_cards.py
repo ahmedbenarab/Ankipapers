@@ -148,10 +148,49 @@ class Numbering(unittest.TestCase):
         _, nums = cm.list_items_html(_list("P\n    + Two\n    + One"), self.first)
         self.assertEqual(nums, [2, 1])
 
+    def test_an_item_with_cloze_like_text_is_still_found_by_text(self):
+        first, _ = cm.list_items_html(_list(f"P\n    + Ratio 2::1<!--ap:{A1}-->\n    + Two<!--ap:{A2}-->"))
+        _, nums = cm.list_items_html(_list("P\n    + Two\n    + Ratio 2::1"), first)
+        self.assertEqual(nums, [2, 1])
+
     def test_item_text_cannot_break_the_cloze(self):
         html, _ = cm.list_items_html(_list("P\n    + a}}b::c"))
         self.assertEqual(len(re.findall(r"\{\{c\d+::", html)), 1)
         self.assertNotIn("a}}b", html)
+
+
+class OldPlusCards(unittest.TestCase):
+    """"+ Q >> A" was a card before "+" made list items: it keeps its note."""
+
+    def _paper(self, content, refs):
+        p = Paper(title="T", deck_name="D", content=content)
+        p.card_refs = refs
+        return p
+
+    def test_a_plus_card_with_an_anchor_becomes_a_bullet(self):
+        from core.paper import CardReference
+        p = self._paper(f"## H\n+ Q >> A<!--ap:{A1}-->\n+ Plain item",
+                        [CardReference(1, "basic", 42, "x", True, block_id=A1)])
+        self.assertEqual(cm.migrate_plus_card_lines(p), ["Q >> A"])
+        self.assertEqual(p.content.split("\n")[1], f"- Q >> A<!--ap:{A1}-->")
+        self.assertEqual(p.content.split("\n")[2], "+ Plain item")  # never a card: left alone
+        card = next(c for c in extract_cards(p.content) if c.card_type == "basic")
+        self.assertEqual(card.block_id, A1)  # Generate finds the same note
+
+    def test_a_plus_card_matched_by_text_gets_its_notes_anchor(self):
+        from core.paper import CardReference
+        from core.parser import parse_line
+        old = parse_line(1, "+ Q >> A", list_items=False).card
+        ref = CardReference(1, "basic", 42, old.content_hash, True)
+        p = self._paper("## H\n+ Q >> A", [ref])
+        self.assertEqual(cm.migrate_plus_card_lines(p), ["Q >> A"])
+        self.assertTrue(ref.block_id)
+        self.assertEqual(p.content.split("\n")[1], f"- Q >> A<!--ap:{ref.block_id}-->")
+
+    def test_new_plus_lines_stay_list_items(self):
+        p = self._paper("## H\n+ Q >> A", [])
+        self.assertEqual(cm.migrate_plus_card_lines(p), [])
+        self.assertEqual(p.content, "## H\n+ Q >> A")
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
@@ -240,6 +279,20 @@ class Generating(unittest.TestCase):
         self.assertEqual(note.note_type()["name"], cm.LIST_NOTE_TYPE)
         self.assertEqual(sorted(c.ord for c in note.cards()), [0, 1, 2])
         self.assertEqual(self.col.decks.name(note.cards()[0].did), "Skin")
+
+    def test_an_old_plus_card_keeps_its_note(self):
+        # A card from before list cards, written "+ Q >> A" (it was one then).
+        paper = Paper(title="Old", content="## Heart\nDigoxin toxicity >> yellow vision", deck_name="Old")
+        cm.generate_cards(paper, self.col)
+        (ref,) = paper.card_refs
+        lines = paper.content.split("\n")
+        lines[1] = "+ " + lines[1]
+        paper.content = "\n".join(lines)
+        report = {}
+        self.assertEqual(cm.generate_cards(paper, self.col, report=report)[2], 0)  # nothing deleted
+        self.assertEqual(report["kept_as_cards"], ["Digoxin toxicity >> yellow vision"])
+        self.assertTrue(paper.content.split("\n")[1].startswith("- Digoxin"))
+        self.assertEqual([r.anki_note_id for r in paper.card_refs], [ref.anki_note_id])
 
     def test_parent_and_items_are_anchored_and_second_generate_is_quiet(self):
         cm.generate_cards(self.paper, self.col)

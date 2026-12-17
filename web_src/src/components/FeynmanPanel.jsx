@@ -11,7 +11,9 @@ import { currentHeadingIndex } from '../outline'
 // which also owns the answer key, so the count and the score always agree.
 // Next topic writes the score onto the heading (feynman.js) and moves on.
 
-const MAX_SECONDS = 600 // 10 minutes
+// 7 minutes: 16 kHz mono WAV is about 1.9 MB a minute, and a recording has to
+// fit core/feynman.py's INLINE_AUDIO_LIMIT (14 MB) to be transcribed at all.
+const MAX_SECONDS = 420
 // Below this peak level the recording is all but silent. A model handed
 // silence tends to invent words ("wait, wait, wait..."), so it isn't sent.
 const SILENT_PEAK = 0.02
@@ -377,7 +379,7 @@ export default function FeynmanPanel({ paper, outline, visibleLine, onClose, onS
   }
 
   const next = () => {
-    if (phase === 'done' && result && current) onSaveScore?.(current.index, result.score)
+    if (phase === 'done' && result && current) onSaveScore?.(current.index, result.score, current.text)
     const k = items.findIndex((it) => it.index === topic)
     const nextItem = items.length ? items[(k + 1) % items.length] : null
     reset()

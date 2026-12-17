@@ -263,8 +263,13 @@ def compute_hash(text: str) -> str:
     return hashlib.md5(text.encode("utf-8")).hexdigest()[:12]
 
 
-def parse_line(index: int, line: str) -> ParsedLine:
-    """Parse a single line and determine its type and card content."""
+def parse_line(index: int, line: str, list_items: bool = True) -> ParsedLine:
+    """Parse a single line and determine its type and card content.
+
+    list_items=False reads a "+ " line the way it was read before list cards
+    existed, when "+" was not a bullet and the line could be a card of its own
+    ("+ Q >> A"). Generate uses it to find those older cards
+    (card_manager.migrate_plus_card_lines)."""
 
     stripped = line.rstrip()
 
@@ -305,7 +310,7 @@ def parse_line(index: int, line: str) -> ParsedLine:
 
     # A "+ " list item is part of its parent's list card, never a card of its
     # own, whatever it happens to contain.
-    if LIST_ITEM_PATTERN.match(content):
+    if list_items and LIST_ITEM_PATTERN.match(content):
         return ParsedLine(
             index=index,
             raw_text=line,

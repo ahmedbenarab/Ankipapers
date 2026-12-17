@@ -1182,6 +1182,12 @@ export default function App() {
       if (result.updated) parts.push(`${result.updated} updated`)
       if (result.deleted) parts.push(`${result.deleted} removed`)
       if (result.flags_changed) parts.push(`${result.flags_changed} flagged or unflagged`)
+      // "+ " lines that were cards before list cards existed: turned into
+      // "- " bullets so they keep their cards (card_manager.migrate_plus_card_lines).
+      const kept = result.kept_as_cards || []
+      if (kept.length) {
+        parts.push(`${kept.length === 1 ? `“${kept[0]}” starts` : `${kept.length} card lines start`} with "- " now instead of "+ ", so ${kept.length === 1 ? 'it stays a card' : 'they stay cards'} ("+ " makes list items)`)
+      }
       // Lines (headings or cards) whose <!--flag:...--> came off because every
       // card they flag was unflagged in Anki (core/flags.py).
       const unflagged = result.unflagged_headings || []
@@ -1334,7 +1340,7 @@ export default function App() {
 
   const runFolderGenerate = useCallback(async (folder, policy) => {
     const list = folderGenPapersRef.current
-    const totals = { created: 0, updated: 0, deleted: 0, flagsChanged: 0, unflagged: 0, unknownTags: 0 }
+    const totals = { created: 0, updated: 0, deleted: 0, flagsChanged: 0, unflagged: 0, keptAsCards: 0, unknownTags: 0 }
     const failures = []
     setBusy(true, 'generating')
     try {
@@ -1356,6 +1362,7 @@ export default function App() {
             totals.flagsChanged += res?.flags_changed || 0
             totals.unflagged += (res?.unflagged_headings || []).length
             totals.unknownTags += (res?.unknown_tag_lines || []).length
+            totals.keptAsCards += (res?.kept_as_cards || []).length
           }
         } catch (e) {
           failures.push({ id: p.id, title, reason: e?.message || String(e) })
@@ -1613,12 +1620,25 @@ export default function App() {
   }, [answerAnchor])
   // Next topic in the Feynman panel: the session's date and score go onto
   // the heading line as hidden marks (feynman.js), replacing the last ones.
-  const handleFeynmanSave = useCallback((lineIndex, score) => {
+  // The heading is checked by its text before writing: if lines moved and the
+  // line number now holds another heading, the nearest heading with the
+  // session's text gets the marks; if there's none, nothing is written.
+  const handleFeynmanSave = useCallback((lineIndex, score, headingText) => {
     const p = paperRef.current
     if (!p) return
-    const lines = (p.content || '').split('\n')
-    if (!/^\s*#{1,6}\s/.test(lines[lineIndex] || '')) return
-    lines[lineIndex] = setFeynmanMarks(lines[lineIndex], feynmanDateStamp(), score)
+    const content = p.content || ''
+    const lines = content.split('\n')
+    let at = lineIndex
+    if (headingText != null) {
+      const heads = buildOutline(content).filter((h) => h.text === headingText)
+      if (!heads.some((h) => h.index === lineIndex)) {
+        heads.sort((a, b) => Math.abs(a.index - lineIndex) - Math.abs(b.index - lineIndex))
+        if (!heads.length) return
+        at = heads[0].index
+      }
+    }
+    if (!/^\s*#{1,6}\s/.test(lines[at] || '')) return
+    lines[at] = setFeynmanMarks(lines[at], feynmanDateStamp(), score)
     handleContentChange(lines.join('\n'))
   }, [handleContentChange])
   const handleDraftFromAnswer = useCallback((text, lineIndex) => {

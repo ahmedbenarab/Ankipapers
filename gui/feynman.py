@@ -47,9 +47,10 @@ def _feynman_ai():
     return provider, model, base_url
 
 
-# Longest recording accepted: the page stops at 10 minutes, and 16 kHz mono
-# WAV is about 1.9 MB a minute.
-MAX_AUDIO_BYTES = 24 * 1024 * 1024
+# Longest recording accepted: what transcription can send in one request. The
+# page stops at 7 minutes, and 16 kHz mono WAV is about 1.9 MB a minute, so a
+# recording the page allows always fits.
+MAX_AUDIO_BYTES = FEYN.INLINE_AUDIO_LIMIT
 
 
 class FeynmanMixin:
@@ -131,7 +132,7 @@ class FeynmanMixin:
             chunks.append(base64.b64decode(args.get("data") or ""))
             if sum(len(c) for c in chunks) > MAX_AUDIO_BYTES:
                 self._feynman_uploads.pop(upload, None)
-                return {"error": "That recording is too long. Keep it under 10 minutes."}
+                return {"error": "That recording is too long. Keep it under 7 minutes."}
             return {"ok": True}
         except Exception as e:
             return _err(e)

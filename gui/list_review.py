@@ -12,6 +12,8 @@ This makes the desktop reviewer walk them as one list:
     on the card anyway, since every item above the current one is revealed.
   * Sibling burying is ignored for the list: rating item 1 would otherwise
     bury the rest of it until tomorrow.
+  * New items are shown only while the deck's new cards per day allow; the
+    rest of a new list waits for the next day.
   * Undo steps back one item.
 
 Everything else is still Anki: the ratings, intervals, learning steps, limits
@@ -116,7 +118,8 @@ def list_order(note) -> List[int]:
 def is_due_now(col, card) -> bool:
     """Whether an item would be studied now, if the scheduler offered it.
 
-    New items count as due (a new list is introduced all at once), and so do
+    New items count as due while the deck's daily new-card limit has room
+    (so a new list comes in item after item, up to that limit), and so do
     items Anki buried only because a sibling was answered. Items in a filtered
     deck, suspended or buried by hand are left alone.
     """
@@ -128,7 +131,9 @@ def is_due_now(col, card) -> bool:
     if queue == _SIBLING_BURIED:
         queue = {0: _NEW, 1: _LRN, 2: _REV, 3: _DAY_LRN}.get(ctype, -99)
     if queue == _NEW:
-        return True
+        # Within the deck's new cards per day: a long new list must not bring
+        # in more new cards than the deck allows.
+        return _new_left(col, card.did) > 0
     if queue in (_REV, _DAY_LRN):
         return card.due <= col.sched.today
     if queue == _LRN:
@@ -136,6 +141,29 @@ def is_due_now(col, card) -> bool:
         # is left; pulling a sibling 15 minutes early would cut its step short.
         return card.due <= time.time()
     return False
+
+
+def _new_left(col, did: int) -> int:
+    """How many more new cards the deck lets you study today: its limit (a
+    limit set for today only, the deck's own, or its preset's) less the new
+    cards already studied there today. Very large when it can't be read, so
+    a list is never held back by a failed lookup."""
+    try:
+        deck = col.decks.get(did)
+        conf = col.decks.config_dict_for_deck_id(did)
+        today = col.sched.today
+        limit = conf["new"]["perDay"]
+        today_limit = deck.get("newLimitToday")
+        if isinstance(today_limit, dict) and today_limit.get("today") == today \
+                and today_limit.get("limit") is not None:
+            limit = today_limit["limit"]
+        elif deck.get("newLimit") is not None:
+            limit = deck["newLimit"]
+        studied = deck.get("newToday") or [0, 0]
+        done = studied[1] if studied[0] == today else 0
+        return int(limit) - int(done)
+    except Exception:
+        return 1 << 30
 
 
 def _cards_by_ord(col, note_id: int) -> Dict[int, object]:

@@ -355,7 +355,8 @@ class AnkiPapersBridge(AISourcesMixin, OcclusionMixin, FeynmanMixin):
             return {"created": created, "updated": updated, "deleted": deleted,
                     "flags_changed": report.get("flags_changed", 0),
                     "unflagged_headings": report.get("unflagged_headings", []),
-                    "unknown_tag_lines": report.get("unknown_tag_lines", [])}
+                    "unknown_tag_lines": report.get("unknown_tag_lines", []),
+                    "kept_as_cards": report.get("kept_as_cards", [])}
         except Exception as e:
             traceback.print_exc()
             return {"error": str(e)}

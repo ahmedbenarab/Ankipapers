@@ -207,6 +207,36 @@ class Overrides(unittest.TestCase):
         qbank.set_folder_overrides(self.root, "F", {})
         self.assertFalse(os.path.exists(os.path.join(self.root, "F", qbank.FOLDER_SETTINGS_NAME)))
 
+    def test_merging_two_folders_keeps_both_settings(self):
+        from core.storage import _merge_dir
+        for name in ("A", "B"):
+            os.makedirs(os.path.join(self.root, name))
+        qbank.set_folder_overrides(self.root, "A", {"tags": {"uw": "UW_A", "ab": "AB_A"}})
+        qbank.set_folder_overrides(self.root, "B", {"tags": {"uw": "UW_B"}})
+        _merge_dir(os.path.join(self.root, "A"), os.path.join(self.root, "B"))
+        self.assertEqual(qbank.get_folder_overrides(self.root, "B"),
+                         {"tags": {"uw": "UW_B", "ab": "AB_A"}, "old": ["UW_A"]})
+        self.assertFalse(os.path.exists(os.path.join(self.root, "A", qbank.FOLDER_SETTINGS_NAME)))
+
+    def test_folder_settings_are_kept_in_the_synced_collection_too(self):
+        import core.storage as storage
+        store = {}
+        patches = [(storage, "_collection_get", lambda k, d: store.get(k, d)),
+                   (storage, "_collection_set", lambda k, v: store.__setitem__(k, v) or True)]
+        for mod, name, fn in patches:
+            self.addCleanup(setattr, mod, name, getattr(mod, name))
+            setattr(mod, name, fn)
+        os.makedirs(os.path.join(self.root, "Step1", "Cardio"))
+        qbank.set_folder_overrides(self.root, "Step1", {"tags": {"uw": "UW_S1"}})
+        # Another computer: the folder is there, its settings file isn't yet.
+        os.remove(os.path.join(self.root, "Step1", qbank.FOLDER_SETTINGS_NAME))
+        self.assertEqual(qbank.get_folder_overrides(self.root, "Step1")["tags"], {"uw": "UW_S1"})
+        qbank.rekey_folder_overrides("Step1", "Boards/Step1")
+        self.assertEqual(qbank.get_folder_overrides(self.root, "Boards/Step1")["tags"], {"uw": "UW_S1"})
+        self.assertEqual(qbank.get_folder_overrides(self.root, "Step1")["tags"], {})
+        qbank.drop_folder_overrides("Boards")
+        self.assertEqual(qbank.get_folder_overrides(self.root, "Boards/Step1")["tags"], {})
+
     def test_a_folder_holding_only_its_settings_is_empty(self):
         os.makedirs(os.path.join(self.root, "F"))
         qbank.set_folder_overrides(self.root, "F", {"tags": {"uw": "X"}})

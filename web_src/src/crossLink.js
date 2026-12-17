@@ -140,7 +140,7 @@ export function resolveNoteIdFromIndex(lineIndex, lineText, index) {
   // 1. The line's own card ID: exact, however far the line has moved.
   const blockId = getApBlockId(lineText)
   if (blockId) {
-    const byBlock = index.byBlock.get(blockId)
+    const byBlock = index.byBlock.get(blockId.toLowerCase()) // keys are lower case
     if (byBlock?.anki_note_id != null) return byBlock.anki_note_id
   }
 

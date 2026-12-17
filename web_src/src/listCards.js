@@ -19,7 +19,7 @@ export function listLines(lines, cardRefIndex, noteStats = null) {
   const out = new Map()
   for (const { parent, items } of findLists(lines, codeLineMap(lines))) {
     const anchor = getApBlockId(lines[parent])
-    const noteId = anchor ? (cardRefIndex?.byBlock?.get(`${anchor}/list`)?.anki_note_id ?? null) : null
+    const noteId = anchor ? (cardRefIndex?.byBlock?.get(`${anchor}/list`.toLowerCase())?.anki_note_id ?? null) : null
     const noteStatsFor = noteId != null && noteStats ? noteStats[String(noteId)] || null : null
     out.set(parent, { kind: 'parent', noteId, anchor, count: items.length, items, stats: noteStatsFor })
     for (const i of items) {

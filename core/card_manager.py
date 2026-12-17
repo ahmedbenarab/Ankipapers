@@ -13,6 +13,8 @@ from .parser import (
     LIST_BLOCK_SUFFIX,
     ParsedCard,
     extract_cards,
+    parse_document,
+    parse_line,
     get_context_heading,
     inject_stable_block_ids,
     compute_hash,
@@ -919,7 +921,8 @@ def list_items_html(card: ParsedCard, items_field: str = "") -> Tuple[str, List[
     for i, item in enumerate(card.list_items or []):
         if numbers[i] is not None:
             continue
-        html = _md_to_html(item.text)
+        # Stored items went through _cloze_safe, so compare like with like.
+        html = _cloze_safe(_md_to_html(item.text))
         for anchor, num, stored_html in stored:
             if num not in taken and _normalize_field_value(stored_html) == _normalize_field_value(html):
                 numbers[i] = num
@@ -967,25 +970,40 @@ def _remove_dropped_list_cards(col, note_id: int, numbers: List[int]) -> None:
         print(f"[Anki Papers] Error removing dropped list items: {e}")
 
 
-def _assign_list_item_anchors(card: ParsedCard, pending_anchors: List[Tuple[int, str]]) -> None:
+def _assign_list_item_anchors(card: ParsedCard, pending_anchors: List[Tuple[int, str]],
+                              replaced_anchors: List[Tuple[int, str, str]]) -> None:
     """Give every item of a list card an anchor before its note is written.
 
     The anchor is the item's identity (see list_items_html), so it has to
     exist when the note is first written, not only after the paper is saved.
     Two items carrying the same anchor (a copied line) cannot both keep it;
-    the second gets a new one, which is written to its line only if the line
-    has none.
+    the second gets a new one, and its line's copy of the old anchor is
+    replaced (replaced_anchors: line, old, new), so the next Generate finds
+    the same id again rather than inventing another one every time.
     """
     seen = set()
     for item in card.list_items or []:
         if item.block_id and item.block_id not in seen:
             seen.add(item.block_id)
             continue
-        had_anchor = bool(item.block_id)
+        old_anchor = item.block_id
         item.block_id = str(uuid.uuid4())
         seen.add(item.block_id)
-        if not had_anchor:
+        if old_anchor:
+            replaced_anchors.append((item.line_index, old_anchor, item.block_id))
+        else:
             pending_anchors.append((item.line_index, item.block_id))
+
+
+def _replace_anchors(content: str, replacements: List[Tuple[int, str, str]]) -> str:
+    """Swap one line's anchor for another: (line, old id, new id) each."""
+    lines = content.split("\n")
+    for line_index, old, new in replacements:
+        if 0 <= line_index < len(lines):
+            lines[line_index] = re.sub(
+                r"<!--ap:" + re.escape(old) + r"-->", f"<!--ap:{new}-->", lines[line_index],
+                flags=re.IGNORECASE)
+    return "\n".join(lines)
 
 
 def derived_hash_for(card: ParsedCard, paper: Paper) -> str:
@@ -1792,6 +1810,11 @@ def generate_cards(
     """
     ensure_note_types(col, card_style, color_scheme)
 
+    # "+ " card lines from before list cards existed become "- " bullets, so
+    # they keep their notes and review history (migrate_plus_card_lines).
+    report = report if report is not None else {}
+    report["kept_as_cards"] = migrate_plus_card_lines(paper)
+
     if anki_edit_conflict not in ("preserve", "overwrite", "abort"):
         anki_edit_conflict = "preserve"
 
@@ -1815,7 +1838,6 @@ def generate_cards(
         if ref.content_hash:
             existing_by_hash[ref.content_hash] = ref
 
-    report = report if report is not None else {}
     report.setdefault("flags_changed", 0)
     report.setdefault("unflagged_headings", [])
 
@@ -1870,6 +1892,9 @@ def generate_cards(
     # from text that already has the anchor removed. Stamping a line does not
     # make it look "changed" on the next generate.
     pending_anchors: List[Tuple[int, str]] = []
+    # (line_index, old id, new id): a copied list item's duplicate anchor,
+    # replaced with its own (_assign_list_item_anchors).
+    replaced_anchors: List[Tuple[int, str, str]] = []
 
     # Anki notes already taken by an earlier card in this pass, and block ids
     # already spoken for. Both stop two lines from collapsing onto one card.
@@ -1918,7 +1943,7 @@ def generate_cards(
 
     for card in cards:
         if card.card_type == "list":
-            _assign_list_item_anchors(card, pending_anchors)
+            _assign_list_item_anchors(card, pending_anchors, replaced_anchors)
         existing_ref = _resolve_existing_ref_for_card(
             card, refs_by_block_id, existing_by_hash, claimed_note_ids
         )
@@ -2066,12 +2091,59 @@ def generate_cards(
     # exactly as the user wrote it. The caller (bridge.generate_cards) saves
     # the paper after this returns, and the web side reloads it, so the
     # anchored content reaches disk and the editor together.
+    if replaced_anchors:
+        paper.content = _replace_anchors(paper.content, replaced_anchors)
     if pending_anchors:
         paper.content = inject_stable_block_ids(paper.content, pending_anchors)
 
     paper.card_refs = new_card_refs
     paper.title_tag = title_tag
     return created, updated, deleted
+
+
+_PLUS_LEAD_RE = re.compile(r"^(\s*)\+(\s)")
+
+
+def migrate_plus_card_lines(paper: Paper) -> List[str]:
+    """Turn "+ " lines that are already cards in Anki into "- " bullets.
+
+    Before list cards, "+" was not a bullet, so "+ Q >> A" was a card of its
+    own. It now reads as a list item, which would leave its note unclaimed and
+    delete it, review history and all. A "+ " line whose old reading is a card
+    this paper already has (by its anchor, or failing that by its text) is
+    rewritten with "- ", which keeps it a card: the same note is found by its
+    anchor and updated in place. Returns the rewritten lines, for the report.
+    """
+    refs = [r for r in (paper.card_refs or []) if r.anki_note_id and r.card_type != "list"]
+    if not refs or "+" not in (paper.content or ""):
+        return []
+    by_block = {r.block_id: r for r in refs if r.block_id}
+    by_hash = {r.content_hash: r for r in refs if r.content_hash}
+    lines = paper.content.split("\n")
+    moved: List[str] = []
+    for parsed in parse_document(paper.content):
+        if parsed.line_type != "list_item":
+            continue
+        old = parse_line(parsed.index, parsed.raw_text, list_items=False).card
+        if old is None or not old.is_valid:
+            continue
+        ref = by_block.get(old.block_id) if old.block_id else None
+        if ref is None:
+            ref = by_hash.get(old.content_hash)
+        if ref is None:
+            continue
+        line = _PLUS_LEAD_RE.sub(r"\1-\2", lines[parsed.index], count=1)
+        if not old.block_id:
+            # Matched by its text alone, which the new "- " changes: give the
+            # line its note's anchor so Generate still finds the note.
+            if not ref.block_id:
+                ref.block_id = str(uuid.uuid4())
+            line = inject_stable_block_ids(line, [(0, ref.block_id)])
+        lines[parsed.index] = line
+        moved.append(_line_label(line))
+    if moved:
+        paper.content = "\n".join(lines)
+    return moved
 
 
 def _sync_flag(col, note_id: int, wanted: int, last: int, report: Dict[str, Any]) -> int:

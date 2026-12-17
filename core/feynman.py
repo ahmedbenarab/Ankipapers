@@ -415,7 +415,7 @@ def transcribe(provider: str, key: str, audio: bytes, mime: str = "audio/wav", m
     if not audio:
         raise AI.AIError("The recording was empty.")
     if len(audio) > INLINE_AUDIO_LIMIT:
-        raise AI.AIError("That recording is too long to send in one go. Keep it under about 7 minutes.")
+        raise AI.AIError("That recording is too long to send in one go. Keep it under 7 minutes.")
     model = model or DEFAULT_FEYNMAN_MODELS[provider]
 
     def once():
