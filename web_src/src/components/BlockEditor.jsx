@@ -3,6 +3,10 @@ import { GripVertical, ExternalLink, ChevronDown, ChevronRight, Copy, Check, Fla
 import { openInBrowser, pasteImage, getClipboardText, getOcclusionCounts, createOcclusion, editOcclusion, OCCLUSIONS_CHANGED_EVENT } from '../bridge'
 import WeakSpotHover from './WeakSpotHover'
 import DraftGroup from './DraftGroup'
+import SlashMenu from './SlashMenu'
+import SelectionToolbar from './SelectionToolbar'
+import { slashQuery, filterSlash, insertSlash } from '../slashMenu'
+import { linkQuery, linkEnd, linkPhrase, linkChoices } from '../linkTyping'
 import { buildCardRefIndex, resolveNoteIdFromIndex } from '../crossLink'
 import {
   formatInlineRaw,
@@ -16,6 +20,8 @@ import {
   TABLE_SIZE_DEFAULT,
   BASIC_CARD_RE,
   toggleTagSegment,
+  unwrapSegment,
+  clozeText,
   findTextReplacement,
 } from '../blockFormat'
 import { listLines } from '../listCards'
@@ -23,6 +29,8 @@ import { listLines } from '../listCards'
 const TABLE_SIZE_LABELS = { s: '40%', m: '60%', l: '80%', full: 'full width' }
 import {
   AP_LINK_RE,
+  buildTargetIndex,
+  targetBreadcrumb,
   stripApBlockId,
   extractApBlockSuffix,
   mergeEditedWithApSuffix,
@@ -50,6 +58,7 @@ import { stripFlagComments, findFlagShortcut, setFlagComment, flagWordIn, FLAG_N
 import { lineFlags, ankiFlagOf, takesLineMarks } from '../lineMarks'
 import { buildOutline } from '../outline'
 import { readFeynman, feynmanTip } from '../feynman'
+import { findTableBounds, getBlockRangeAndIndent, selectedBlocks, moveBlocks, dropBlocks, indentBlocks, deleteBlocks } from '../blockMoves'
 
 /** A line's text without its hidden marks (question ids, flag). */
 function stripLineMarks(text) {
@@ -113,27 +122,41 @@ function ZettelkastenSearch({ query, selected, papers }) {
  */
 
 // Stable block-id suffix (hidden in editor UI; kept in stored markdown)
-function findTableBounds(lines, rowIndex) {
-  const isTableRow = (ln) => parseTableRow(ln) !== null
-  if (!isTableRow(lines[rowIndex])) return null
-  let start = rowIndex
-  while (start > 0 && isTableRow(lines[start - 1])) start--
-  let end = rowIndex
-  while (end + 1 < lines.length && isTableRow(lines[end + 1])) end++
-  if (start + 1 > end || !isTableSeparatorRow(lines[start + 1])) return null
-  return { start, end }
-}
-
 function isTableHeadRow(lines, rowIndex) {
   const b = findTableBounds(lines, rowIndex)
   return !!b && b.start === rowIndex
 }
 
-function getNextClozeNumberInLine(line) {
-  const matches = [...(line || '').matchAll(/\{\{c(\d+)::/g)]
-  let max = 0
-  for (const m of matches) max = Math.max(max, parseInt(m[1], 10) || 0)
-  return max + 1
+/**
+ * The ids of the lines a line sits under: walking up, each nearest one with a
+ * smaller indent, the same parent rule the folding itself uses.
+ */
+function enclosingIds(all, index) {
+  const parents = []
+  let indent = all[index].indentLevel
+  for (let j = index - 1; j >= 0 && indent > 0; j--) {
+    if (all[j].indentLevel < indent) {
+      parents.push(all[j].id)
+      indent = all[j].indentLevel
+    }
+  }
+  return parents
+}
+
+/**
+ * What to add to a column in a stored line to get the place in the text box
+ * that edits it: the box leaves out the line's indent, and a table's box holds
+ * all its lines.
+ */
+function inputOffset(lines, line) {
+  const table = findTableBounds(lines, line)
+  if (table) return lines.slice(table.start, line).reduce((n, l) => n + l.length + 1, 0)
+  const blk = codeLineMap(lines).get(line)
+  const body = stripApBlockId(lines[line])
+  if (blk && line !== blk.open && line !== blk.close) {
+    return -splitCodeLine(body, outlineIndent(stripApBlockId(lines[blk.open]))).prefix.length
+  }
+  return -outlineIndent(body).length
 }
 
 function countCards(blocks) {
@@ -147,12 +170,14 @@ function countCards(blocks) {
   return { basic, reversible, cloze, list }
 }
 
-/** Wrap selection in a single-line block (same idea as SourceEditor textarea). */
+/** Wrap selection in a single-line block, or unwrap it when it already is. */
 function wrapLineSegment(line, selStart, selEnd, prefix, suffix, emptyPlaceholder = 'text') {
   const len = line.length
   let a = Math.max(0, Math.min(selStart ?? 0, len))
   let b = Math.max(0, Math.min(selEnd ?? 0, len))
   if (b < a) [a, b] = [b, a]
+  const bare = unwrapSegment(line, a, b, prefix, suffix)
+  if (bare) return bare
   const before = line.slice(0, a)
   const selected = line.slice(a, b)
   const after = line.slice(b)
@@ -891,7 +916,6 @@ const Block = React.memo(function Block({
   focused,
   isSelected,
   isRevealed,
-  dragDisabled,
   onRowClick,
   onChange,
   onKeyDown,
@@ -902,13 +926,14 @@ const Block = React.memo(function Block({
   onDragStart,
   onDragOver,
   onDrop,
-  isDragOver,
+  dropWhere = '',
   onBlockContextMenu,
   onOpenLink,
   activeBlockInputRef,
   focusCaretRef,
   hasChildren,
   isCollapsed,
+  foldedText = '',
   onToggleCollapse,
   blockKey,
   // onZettelSearch,  // retired with the [[...]] paper links
@@ -971,10 +996,10 @@ const Block = React.memo(function Block({
 
   return (
     <div
-      className={`block-row ${isDragOver ? 'drag-over' : ''} ${isSelected && !focused ? 'block-row-selected' : ''} ${isRevealed ? 'block-row-revealed' : ''} ${weakStatus ? `block-row-${weakStatus}` : ''} ${codeInfo ? `block-row-code block-row-${type}${codeActive ? ' block-row-code-active' : ''}` : ''}`}
+      className={`block-row ${dropWhere ? `drop-${dropWhere}` : ''} ${isSelected && !focused ? 'block-row-selected' : ''} ${isRevealed ? 'block-row-revealed' : ''} ${weakStatus ? `block-row-${weakStatus}` : ''} ${codeInfo ? `block-row-code block-row-${type}${codeActive ? ' block-row-code-active' : ''}` : ''}`}
       style={{ marginLeft: indentPx }}
       data-block-id={blockId}
-      draggable={!focused && !dragDisabled}
+      draggable={!focused}
       onClick={(e) => {
         // [[...]] paper links are retired ([[...]] is a card tag, not a link to a paper (2026-10-24)):
         // const zettelEl = e.target.closest('.block-zettel-link')
@@ -1009,6 +1034,7 @@ const Block = React.memo(function Block({
         onOpenLink?.(linkEl.dataset.apTarget)
       }}
       onDragStart={(e) => onDragStart(e, blockId)}
+      onDragEnter={(e) => onDragOver(e, blockId)}
       onDragOver={(e) => onDragOver(e, blockId)}
       onDrop={(e) => onDrop(e, blockId)}
       onContextMenu={(e) => {
@@ -1025,7 +1051,7 @@ const Block = React.memo(function Block({
       ))}
       <div className="block-collapse-wrapper">
          {hasChildren && (
-            <div className="block-collapse-btn" onClick={(e) => onToggleCollapse(e, blockKey)}>
+            <div className={`block-collapse-btn${isCollapsed ? ' is-folded' : ''}`} onClick={(e) => onToggleCollapse(e, blockKey)}>
               {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
             </div>
          )}
@@ -1038,9 +1064,10 @@ const Block = React.memo(function Block({
         {focused ? (
           <textarea
             ref={inputRef}
-            className={`block-input block-input-textarea${codeInfo ? ' block-input-code' : ''}`}
+            className={`block-input block-input-textarea${codeInfo ? ' block-input-code' : ''}${type === 'heading' ? ` block-input-h${actualText.match(/^\s*(#*)/)[1].length}` : ''}`}
             style={codeSplit ? { paddingLeft: `calc(8px + ${codeSplit.depth * codeInfo.step}ch)` } : undefined}
             value={actualText}
+            placeholder={codeInfo ? undefined : 'Type / to insert'}
             rows={1}
             wrap="soft"
             spellCheck={!codeInfo}
@@ -1078,27 +1105,16 @@ const Block = React.memo(function Block({
         ) : (
           <RenderBlock line={stripLineMarks(actualText)} type={type} mediaDir={mediaDir} onResize={(w) => onImageResize(blockId, w)} onTableResize={(sz) => onTableResize?.(blockId, sz)} noteId={noteId} weakStatus={weakStatus} weakLapses={weakLapses} occlusionCards={occlusionCards} onOpenOcclusion={onOpenOcclusion} onCreateOcclusion={onCreateOcclusion} ankiFlag={ankiFlag} suspendedCards={suspendedCards} cardCount={cardCount} headCards={headCards} headSus={headSus} feynmanScore={feynmanScore} feynmanTip={feynmanTipText} showType={showType} listCount={listCount} listNoteId={listNoteId} listSummary={listSummary} />
         )}
+        {foldedText && (
+          <button type="button" className="block-folded" title="Show the lines folded under this one" onClick={(e) => onToggleCollapse(e, blockKey)}>
+            <ChevronRight size={12} />{foldedText}
+          </button>
+        )}
       </div>
     </div>
   )
 })
 
-
-function getBlockRangeAndIndent(lines, idx) {
-  // Any line of a ``` block stands for the whole block (and the cards under
-  // its closing fence): moving one fence or code line alone would break it.
-  const code = codeLineMap(lines).get(idx)
-  if (code) idx = code.open
-  const spaces = (lines[idx].match(/^[ \t]*/) || [''])[0]
-  const indent = Math.floor(spaces.replace(/\t/g, '    ').length / 4)
-  let end = code ? code.close : idx
-  while (end + 1 < lines.length) {
-    const nextIndent = Math.floor((lines[end + 1].match(/^[ \t]*/) || [''])[0].replace(/\t/g, '    ').length / 4)
-    if (nextIndent > indent) end++
-    else break
-  }
-  return { start: idx, end, indent }
-}
 
 /**
  * Where accepted draft cards go, given the line they were drafted at.
@@ -1121,11 +1137,11 @@ function draftPlacement(lines, at) {
 }
 
 // ─── Block Editor ───────────────────────────────────
-const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, onChange, onCardCountChange, settings, mediaDir, cardRefs, onTableEditRequest, onGoToSource, onOpenDocLink, onRequestCreateLink, onNotify, papers = [], textReplacements = null, onHistoryCheckpoint, noteStats = null, weakOnly = false, onUnsuspendNote, onVisibleLineChange, draftGroup = null, onRequestDraft, onDraftAccept, onDraftDiscard, onDraftRedo, onDraftEdit, onDraftRedraft, onDraftCancel, onOpenAiSettings, feynmanTopic = null }, ref) {
+const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, onChange, onCardCountChange, settings, mediaDir, cardRefs, onTableEditRequest, onGoToSource, onOpenDocLink, onRequestCreateLink, onNotify, papers = [], textReplacements = null, onHistoryCheckpoint, noteStats = null, weakOnly = false, onUnsuspendNote, onVisibleLineChange, draftGroup = null, onRequestDraft, onDraftAccept, onDraftDiscard, onDraftRedo, onDraftEdit, onDraftRedraft, onDraftCancel, onOpenAiSettings, feynmanTopic = null, onInsertAction, onLinkTarget }, ref) {
   const [focusedIndex, setFocusedIndex] = useState(null)
   const [selectedIndices, setSelectedIndices] = useState(() => new Set())
   const [selectionAnchor, setSelectionAnchor] = useState(null)
-  const [dragOverIndex, setDragOverIndex] = useState(null)
+  const [dropMark, setDropMark] = useState(null) // { index, where } while dragging
   const [blockMenu, setBlockMenu] = useState(null)
   // ── Stable per-line identity for React keys ──────────────────────────
   // Keying blocks by array position means that inserting or deleting a line
@@ -1170,6 +1186,20 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
       const q = byText.get(newLines[p + i])
       if (q && q.length) { ids[p + i] = q.shift(); used.add(ids[p + i]) }
     }
+    // A line that only changed its indent (moved under another parent) is still
+    // the same line.
+    const byBare = new Map()
+    for (let k = 0; k < oldMid; k++) {
+      const t = oldLines[p + k].trim()
+      if (!t || used.has(oldIds[p + k])) continue
+      if (!byBare.has(t)) byBare.set(t, [])
+      byBare.get(t).push(oldIds[p + k])
+    }
+    for (let i = 0; i < newMid; i++) {
+      if (ids[p + i]) continue
+      const q = byBare.get(newLines[p + i].trim())
+      if (q && q.length) { ids[p + i] = q.shift(); used.add(ids[p + i]) }
+    }
     for (let i = 0; i < newMid; i++) {
       if (ids[p + i]) continue
       const pos = i < oldMid ? oldIds[p + i] : null
@@ -1180,18 +1210,14 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
     return ids
   }, [content])
 
-  // ── Collapse-by-default: compute which lines should start collapsed ─────────
+  // ── Folding ─────────────────────────────────────────────────────────────
   // Folding is remembered per LINE (its id, above), not per line text. Keyed
   // by "indent:text", every closing ``` fence at the same level -- and any two
   // identical lines, like two "Treatment" bullets -- shared one fold state,
   // so opening one opened them all.
   //
-  // A block is auto-collapsed on mount if it has at least one child (i.e. the
-  // next line is indented deeper).  We only re-run this initializer when the
-  // *identity* of the content prop changes (new document loaded), not on every
-  // keystroke — that's why we track a stable "document id" via useRef so the
-  // reset effect below can distinguish a real document swap from an edit.
-  const computeInitialCollapsed = useCallback((rawContent) => {
+  // Every line with more-indented lines under it: what "fold every section" folds.
+  const foldableIds = useCallback((rawContent) => {
     const lines = rawContent.split('\n')
     const ids = lineIdsRef.current.ids
     const initial = new Set()
@@ -1212,24 +1238,14 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
     return initial
   }, [])
 
-  const [collapsedIds, setCollapsedIds] = useState(() => computeInitialCollapsed(content))
-
-  // Collapse-by-default is applied ONCE, by the useState initializer above.
-  //
-  // There is deliberately no effect here that re-applies it when `content`
-  // changes. App renders this component with key={paper.id}, so opening a
-  // different paper unmounts and remounts it and the initializer runs again
-  // against the new document -- which is the only moment collapse-by-default
-  // should ever be applied. Every change that keeps the same paper open is an
-  // edit (typing, undo/redo, pasting, the anchors Generate writes back), and an
-  // edit must never re-fold sections the reader has opened.
-  //
-  // An earlier version tried to spot a document swap by measuring how much
-  // `content` had changed, treating a jump of 15+ lines as a new document.
-  // Pasting anything long from outside -- anywhere in the paper, even the last
-  // line -- cleared that bar and folded the whole document up mid-edit.
+  // Papers open unfolded. App renders this component with key={paper.id}, so
+  // another paper starts afresh; an edit to the open one (typing, undo, pasting,
+  // the anchors Generate writes back) must never change what is folded.
+  const [collapsedIds, setCollapsedIds] = useState(() => new Set())
 
   const [lasso, setLasso] = useState(null)
+  const lassoRef = useRef(null)
+  lassoRef.current = lasso
   // const [zettelSearch, setZettelSearch] = useState(null)  // retired with the [[...]] paper links
   const containerRef = useRef(null)
   const blockMenuRef = useRef(null)
@@ -1299,7 +1315,7 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
         e.preventDefault()
         // Focus would otherwise be stranded inside a row that just got hidden.
         setFocusedIndex(null)
-        setCollapsedIds(computeInitialCollapsed(contentRef.current))
+        setCollapsedIds(foldableIds(contentRef.current))
       }
     }
 
@@ -1309,7 +1325,7 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
     return () => {
       window.removeEventListener('keydown', handleFoldShortcut)
     }
-  }, [computeInitialCollapsed])
+  }, [foldableIds])
 
   const toggleCollapse = useCallback((e, id) => {
     e.stopPropagation()
@@ -1422,6 +1438,16 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
     }
     
     parsed.forEach((b, i) => { b.isHidden = hiddenIndices.has(i) })
+    // What each folded line on the page is hiding, for the sign after its text.
+    parsed.forEach((b, i) => {
+      if (b.isHidden || !hiddenIndices.has(i + 1)) return
+      let end = i + 1
+      while (hiddenIndices.has(end)) end++
+      const inside = parsed.slice(i + 1, end)
+      const cards = Object.values(countCards(inside)).reduce((sum, n) => sum + n, 0)
+      const lines = inside.filter((x) => x.actualText.trim()).length
+      b.foldedText = cards ? `${cards} card${cards === 1 ? '' : 's'} folded` : lines ? `${lines} line${lines === 1 ? '' : 's'} folded` : ''
+    })
     
     return parsed
   }, [content, collapsedIds, cardRefIndex, lineIds])
@@ -1449,6 +1475,8 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
   blocksRef.current = blocks
   // const zettelSearchRef = useRef(zettelSearch)  // retired with the [[...]] paper links
   // zettelSearchRef.current = zettelSearch
+  const collapsedIdsRef = useRef(collapsedIds)
+  collapsedIdsRef.current = collapsedIds
   const focusedIndexRef = useRef(focusedIndex)
   focusedIndexRef.current = focusedIndex
   const selectionAnchorRef = useRef(selectionAnchor)
@@ -1458,6 +1486,8 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
   // Settings -> Cards -> Tag Shortcuts, for "uw::3252" + Space (qbankTags.js).
   const tagShortcutsRef = useRef(DEFAULT_SHORTCUTS)
   tagShortcutsRef.current = Array.isArray(settings?.tag_shortcuts) ? settings.tag_shortcuts : DEFAULT_SHORTCUTS
+  const onNotifyRef = useRef(onNotify)
+  onNotifyRef.current = onNotify
   const onHistoryCheckpointRef = useRef(onHistoryCheckpoint)
   onHistoryCheckpointRef.current = onHistoryCheckpoint
 
@@ -1472,11 +1502,163 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
   //   }
   // }, [])
 
+  // ── Moving, indenting and deleting whole blocks (blockMoves.js) ─────────
+  // The line to unfold and scroll to once the edit below has been drawn.
+  const pendingShowRef = useRef(null)
+  const weakOnlyRef = useRef(weakOnly)
+  weakOnlyRef.current = weakOnly
+  const showAfterEdit = useCallback((index) => { pendingShowRef.current = index }, [])
+  useLayoutEffect(() => {
+    const index = pendingShowRef.current
+    if (index == null) return
+    pendingShowRef.current = null
+    const all = blocksRef.current
+    if (!all[index]) return
+    if (all[index].isHidden) {
+      const parents = enclosingIds(all, index)
+      setCollapsedIds((prev) => new Set([...prev].filter((id) => !parents.includes(id))))
+    }
+    const id = all[index].id
+    requestAnimationFrame(() => {
+      containerRef.current?.querySelector(`[data-block-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })
+    })
+  }, [content])
+
+  /**
+   * Apply an edit to whole lines as one undo step of its own. `before` and
+   * `after` are where the cursor goes on undo and redo: { line, column }.
+   */
+  const applyLines = useCallback((lines, before, after) => {
+    const text = lines.join('\n')
+    onHistoryCheckpointRef.current?.()
+    onChange(text)
+    onHistoryCheckpointRef.current?.(text, { before, after })
+  }, [onChange])
+
+  /** Alt+Up / Alt+Down. Returns the move, or null when nothing moved. */
+  const moveLines = useCallback((selection, dir, caret = null) => {
+    if (weakOnlyRef.current) {
+      // Lines would be moving past others that aren't on screen.
+      onNotifyRef.current?.('Show the whole paper to move lines', 'error')
+      return null
+    }
+    const res = moveBlocks(contentRef.current.split('\n'), selection, dir)
+    if (res?.error === 'gap') {
+      onNotifyRef.current?.('Select lines that are next to each other to move them', 'error')
+      return null
+    }
+    if (!res) return null
+    // `caret` is the cursor's place in a line being edited, hidden indent aside.
+    const line = Math.min(...selection)
+    const to = res.start + res.from.indexOf(line)
+    const at = (text) => (caret === null ? 0 : outlineIndent(stripApBlockId(text)).length + caret)
+    applyLines(res.lines,
+      { line, column: at(contentRef.current.split('\n')[line]) },
+      { line: to, column: at(res.lines[to]) })
+    showAfterEdit(res.start)
+    return res
+  }, [applyLines, showAfterEdit])
+
+  const deleteLines = useCallback((selection) => {
+    const lines = contentRef.current.split('\n')
+    const folded = selectedBlocks(lines, selection)
+      .reduce((n, b) => n + blocksRef.current.slice(b.start, b.end + 1).filter((x) => x.isHidden && !findTableBounds(lines, b.start)).length, 0)
+    const res = deleteBlocks(lines, selection)
+    const at = Math.min(...selection)
+    applyLines(res.lines, { line: at, column: 0 }, { line: Math.min(at, res.lines.length - 1), column: 0 })
+    setSelectedIndices(new Set())
+    if (folded) onNotifyRef.current?.(`Deleted ${res.count} lines, ${folded} of them folded. Ctrl+Z brings them back.`, 'success')
+    return res
+  }, [applyLines])
+
+  // ── The "/" menu (slashMenu.js) ─────────────────────────────────────────
+  // Opened by typing / on an empty line: { index, selected }. What it lists
+  // follows the line's own text, so it goes when that stops being a search.
+  const [slash, setSlash] = useState(null)
+  const closeSlash = useCallback(() => setSlash(null), [])
+  const slashSearch = useMemo(() => {
+    if (!slash || focusedIndex !== slash.index) return null
+    return slashQuery(stripApBlockId(content.split('\n')[slash.index] ?? '').trimStart())
+  }, [slash, focusedIndex, content])
+  const slashItems = useMemo(() => (slashSearch === null ? [] : filterSlash(slashSearch)), [slashSearch])
+  // Where the cursor goes once an inserted item or cloze has been drawn.
+  const nextCaretRef = useRef(null)
+  useEffect(() => {
+    const caret = nextCaretRef.current
+    const el = activeBlockInputRef.current
+    if (!caret || !el || focusedIndex !== caret.line) return
+    nextCaretRef.current = null
+    el.focus()
+    el.setSelectionRange(caret.start, caret.end)
+  }, [content, focusedIndex])
+
+  const pickSlash = useCallback((item) => {
+    const lines = contentRef.current.split('\n')
+    const index = slash.index
+    const { lines: next, caret } = insertSlash(lines, index, item)
+    setSlash(null)
+    // A table's textarea shows its rows whole, indent and all.
+    const indent = stripApBlockId(lines[index]).match(/^[ \t]*/)[0].length
+    const shown = item.id === 'table' ? indent : 0
+    nextCaretRef.current = { line: caret.line, start: caret.start + shown, end: caret.end + shown }
+    applyLines(next,
+      { line: index, column: stripApBlockId(lines[index]).length },
+      { line: caret.line, column: indent + caret.end })
+    setFocusedIndex(caret.line)
+    if (item.action) onInsertAction?.(item.action)
+  }, [slash, applyLines, onInsertAction])
+  // handleKeyDown keeps one identity across keystrokes, so it reads these here.
+  const slashRef = useRef(null)
+  slashRef.current = slashItems.length ? { ...slash, items: slashItems, pick: pickSlash, select: (selected) => setSlash({ index: slash.index, selected }), close: closeSlash } : null
+
+  // ── Links by typing [[ (linkTyping.js) ─────────────────────────────────
+  // { index, from, query, selected } while the search is being typed. Only a
+  // fresh [[ opens it, so after Esc the rest is typed as a [[tag]].
+  const [linking, setLinking] = useState(null)
+  const closeLinking = useCallback(() => setLinking(null), [])
+  const linkingOpen = !!linking
+  const otherTargets = useMemo(() => (linkingOpen ? buildTargetIndex(papers.filter((p) => p.id !== paperId)) : []), [linkingOpen, papers, paperId])
+  const linkItems = useMemo(() => {
+    if (!linking || focusedIndex !== linking.index) return []
+    const body = stripApBlockId(content.split('\n')[linking.index] ?? '').trimStart()
+    if (!body.startsWith(`[[${linking.query}`, linking.from)) return []
+    // The open paper as it is now, unsaved lines included.
+    const open = papers.find((p) => p.id === paperId)
+    const own = buildTargetIndex([{ ...open, id: paperId, content }])
+    const recent = [...papers].sort((a, b) => (b.modified_at || 0) - (a.modified_at || 0)).map((p) => p.id)
+    return linkChoices({ targets: [...otherTargets, ...own], query: linking.query, recent, openId: paperId, line: linking.index })
+      .map((t) => ({
+        id: t.key,
+        label: t.text,
+        syntax: t.isDocument ? targetBreadcrumb(t).slice(0, -1).join(' › ') : `H${t.level} · ${t.paperId === paperId ? 'this paper' : t.paperTitle}`,
+        target: t,
+      }))
+  }, [linking, focusedIndex, content, papers, paperId, otherTargets])
+  const pickLink = useCallback(({ target }) => {
+    const body = stripApBlockId(contentRef.current.split('\n')[linking.index]).trimStart()
+    setLinking(null)
+    onLinkTarget?.(
+      { index: linking.index, selStart: linking.from, selEnd: linkEnd(body, linking), phrase: linkPhrase(target.text), typed: `[[${linking.query}` },
+      { paperId: target.paperId, lineIndex: target.lineIndex, isDocument: !!target.isDocument, label: target.text },
+    )
+  }, [linking, onLinkTarget])
+  const linkingRef = useRef(null)
+  linkingRef.current = linkItems.length ? { ...linking, items: linkItems, pick: pickLink, select: (selected) => setLinking({ ...linking, selected }), close: closeLinking } : null
+
   const handleBlockChange = useCallback((blockId, newValue) => {
     const index = idToIndexRef.current.get(blockId)
     if (index === undefined) return
     const lines = contentRef.current.split('\n')
+    const opening = slashQuery(stripApBlockId(newValue).trimStart()) !== null
+    const wasEmpty = !stripApBlockId(lines[index]).trim()
+    const inCode = opening && codeLineMap(lines).has(index)
+    setSlash((prev) => (opening && !inCode && (wasEmpty || prev?.index === index) ? { index, selected: 0 } : null))
     const b = findTableBounds(lines, index)
+    // The cursor is where the text box has it: this runs as it changes.
+    const input = activeBlockInputRef.current
+    const found = !b && input && !newValue.includes('\n') ? linkQuery(input.value, input.selectionStart) : null
+    const skip = found && codeLineMap(lines).has(index)
+    setLinking((prev) => (found && !skip && (!found.query || (prev?.index === index && prev.from === found.from)) ? { index, ...found, selected: 0 } : null))
     if (b && b.start === index) {
       lines.splice(b.start, b.end - b.start + 1, ...newValue.split('\n'))
     } else {
@@ -1599,6 +1781,30 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
     const leadingSpaces = codeSplitK ? codeSplitK.prefix : (currentSpacesMatch ? currentSpacesMatch[0] : '')
     const actualText = currentDisplay.slice(leadingSpaces.length)
 
+    // The keys of the "/" menu or the [[ one, while it is open.
+    const menu = slashRef.current || linkingRef.current
+    if (menu && menu.index === index && !e.nativeEvent.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
+      if (step && !e.shiftKey) {
+        e.preventDefault()
+        const n = menu.items.length
+        menu.select((menu.selected + step + n) % n)
+        return
+      }
+      if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+        e.preventDefault()
+        menu.pick(menu.items[menu.selected])
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        menu.close()
+        return
+      }
+      if (/^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) menu.close()
+    }
+
     // The [[ paper picker's keys. Retired: [[...]] is a card tag, not a link to a paper (2026-10-24).
     // if (zettelSearch && zettelSearch.index === index) {
     //   const results = papers.filter(p => p.title.toLowerCase().includes(zettelSearch.query.toLowerCase()))
@@ -1638,6 +1844,29 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
     //     return
     //   }
     // }
+
+    // Alt+Up / Alt+Down: move this line and everything under it. Inside a code
+    // block it moves the line of code, and stops at the fences.
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault()
+      const dir = e.key === 'ArrowUp' ? -1 : 1
+      const { selectionStart: caretS, selectionEnd: caretE } = e.target
+      let to = null
+      if (codeRole === 'line') {
+        to = index + dir
+        if (to <= codeBlk.open || to >= codeBlk.close) return
+        ;[lines[index], lines[to]] = [lines[to], lines[index]]
+        const column = leadingSpaces.length + caretS
+        applyLines(lines, { line: index, column }, { line: to, column: splitCodeLine(lines[to], codeFi).prefix.length + caretS })
+      } else {
+        const res = moveLines([index], dir, caretS)
+        if (!res) return
+        to = res.from.indexOf(index) + res.start
+      }
+      setFocusedIndex(to)
+      scheduleRestoreSelection(activeBlockInputRef, caretS, caretE)
+      return
+    }
 
     // ── Tables: the textarea holds every row joined by newlines, while
     // lines[index] is only the FIRST row. A caret offset taken from the
@@ -1924,6 +2153,14 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
       if (e.shiftKey) return
       e.preventDefault()
       const cursorPos = e.target.selectionStart
+      // At the end of a list card's prompt whose first item is still empty (as
+      // the "/" menu writes it), Enter goes to that item.
+      const below = stripApBlockId(lines[index + 1] ?? '')
+      if (!codeRole && actualText.trim() && cursorPos === actualText.length && /^\s+\+\s*$/.test(below)
+          && below.search(/\S/) > leadingSpaces.length) {
+        setFocusedIndex(index + 1)
+        return
+      }
       // A "+ " list item carries on as another item; Enter on an empty one
       // ends the list, leaving a plain line where it was.
       const itemHead = !codeRole && actualText.match(/^\+\s+/)
@@ -2069,59 +2306,67 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
       }
       onChange(lines.join('\n'))
     }
-  }, [onChange])
+  }, [onChange, applyLines, moveLines])
+
+  // Dragging. The dragged lines are kept here rather than read back from the
+  // drop, so text dragged in from elsewhere is never mistaken for a line.
+  const dragRef = useRef(null) // { selection, blocks }
+  const endDrag = useCallback(() => { dragRef.current = null; setDropMark(null) }, [])
 
   const handleDragStart = useCallback((e, blockId) => {
     const index = idToIndexRef.current.get(blockId)
     if (index === undefined) return
+    const sel = selectedIndicesRef.current
+    // The press that began this drag may also have begun a selection box, which
+    // picks up a neighbor or two before the drag takes over: then it's this
+    // line alone. Pressing on several selected lines never starts a box.
+    const boxing = lassoRef.current !== null
+    const selection = !boxing && sel.has(index) ? [...sel] : [index]
+    if (boxing) { setLasso(null); setSelectedIndices(new Set()) }
+    dragRef.current = { selection, blocks: selectedBlocks(contentRef.current.split('\n'), selection) }
     e.dataTransfer.setData('text/plain', index.toString())
     e.dataTransfer.effectAllowed = 'move'
   }, [])
 
-  const handleDragOver = useCallback((e, blockId) => {
+  // Where a drop would land: the top third of a line is above it, the bottom
+  // third below it (as its first child when its children are showing), and the
+  // middle inside it. Blank lines, tables and code take nothing inside.
+  const dropSpot = (e, blockId) => {
+    const drag = dragRef.current
     const index = idToIndexRef.current.get(blockId)
-    if (index === undefined) return
+    if (!drag || index === undefined) return null
+    if (drag.blocks.some((b) => index >= b.start && index <= b.end)) return null
+    const b = blocksRef.current[index]
+    if (b.code) return index === b.code.open ? { index, where: 'before' } : { index: b.code.close, where: 'after' }
+    const rect = e.currentTarget.getBoundingClientRect()
+    const y = (e.clientY - rect.top) / (rect.height || 1)
+    if (!b.actualText.trim() || parseTableRow(b.line)) return { index, where: y < 0.5 ? 'before' : 'after' }
+    if (y < 1 / 3) return { index, where: 'before' }
+    if (y <= 2 / 3) return { index, where: 'inside' }
+    return { index, where: b.hasChildren && !collapsedIdsRef.current.has(b.id) ? 'first' : 'after' }
+  }
+
+  const handleDragOver = useCallback((e, blockId) => {
+    if (idToIndexRef.current.get(blockId) === undefined) return
     e.preventDefault()
-    setDragOverIndex(index)
+    const spot = dropSpot(e, blockId)
+    setDropMark((prev) => (prev?.index === spot?.index && prev?.where === spot?.where ? prev : spot))
   }, [])
 
   const handleDrop = useCallback((e, blockId) => {
-    const targetIndex = idToIndexRef.current.get(blockId)
-    if (targetIndex === undefined) return
     e.preventDefault()
-    setDragOverIndex(null)
-    const sourceIndex = parseInt(e.dataTransfer.getData('text/plain'))
-    if (isNaN(sourceIndex) || sourceIndex === targetIndex) return
-
-    let lines = contentRef.current.split('\n')
-    
-    // Logic for dragging block & children under target block
-    const { start: sStart, end: sEnd, indent: sIndent } = getBlockRangeAndIndent(lines, sourceIndex)
-    if (targetIndex >= sStart && targetIndex <= sEnd) return // Cannot drop into itself!
-
-    const { indent: tIndent, end: tEnd } = getBlockRangeAndIndent(lines, targetIndex)
-    
-    // Desired new indent is the target block's indent + 1
-    const diffIndent = (tIndent + 1) - sIndent
-    const diffSpaces = diffIndent >= 0 ? ' '.repeat(diffIndent * 4) : ''
-    
-    let extracted = lines.splice(sStart, sEnd - sStart + 1)
-    
-    extracted = extracted.map(line => {
-       const curSpacesMatch = line.match(/^[ \t]*/)
-       const curSpaces = curSpacesMatch ? curSpacesMatch[0] : ''
-       const curIndent = Math.floor(curSpaces.replace(/\t/g, '    ').length / 4)
-       const newIndent = Math.max(0, curIndent + diffIndent)
-       return ' '.repeat(newIndent * 4) + line.slice(curSpaces.length)
-    })
-
-    const adjustedTEnd = sStart < targetIndex ? tEnd - (sEnd - sStart + 1) : tEnd
-    const insertPos = adjustedTEnd + 1
-
-    lines.splice(insertPos, 0, ...extracted)
-    onChange(lines.join('\n'))
-    setSelectedIndices(new Set())
-  }, [onChange])
+    const spot = dropSpot(e, blockId)
+    const selection = dragRef.current?.selection
+    endDrag()
+    if (!spot || !selection) return
+    const res = dropBlocks(contentRef.current.split('\n'), selection, spot.index, spot.where)
+    if (!res) return
+    applyLines(res.lines, { line: Math.min(...selection), column: 0 }, { line: res.start, column: 0 })
+    showAfterEdit(res.start)
+    // Left selected, so it's clear where they went.
+    setFocusedIndex(null)
+    setSelectedIndices(new Set(selection.map((i) => res.start + res.from.indexOf(i))))
+  }, [applyLines, showAfterEdit, endDrag])
 
   // Opening a document link is delegated to App, which owns paper switching.
   // Kept stable via a ref so every <Block/> keeps its memoized props.
@@ -2152,16 +2397,7 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
       unfolding = all.some((b) => b.isHidden)
       setCollapsedIds(new Set())
     } else if (all[index].isHidden) {
-      // Walk up collecting each enclosing line (the nearest one above with a
-      // smaller indent), the same parent rule the folding itself uses.
-      const parents = []
-      let indent = all[index].indentLevel
-      for (let j = index - 1; j >= 0 && indent > 0; j--) {
-        if (all[j].indentLevel < indent) {
-          parents.push(all[j].id)
-          indent = all[j].indentLevel
-        }
-      }
+      const parents = enclosingIds(all, index)
       unfolding = true
       setCollapsedIds((prev) => {
         const next = new Set(prev)
@@ -2374,7 +2610,9 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
     const markerLen = markerMatch ? markerMatch[0].length : 0
     const from = Math.max(markerLen, Math.min(selStart ?? 0, body.length))
     const to = Math.max(from, Math.min(selEnd ?? 0, body.length))
-    const phrase = body.slice(from, to)
+    // Typed as [[search: `phrase` takes its place, if it is still there.
+    if (opts.typed && !body.startsWith(opts.typed, from)) return null
+    const phrase = opts.phrase || body.slice(from, to)
     if (!phrase) return null
 
     const url = buildApUrl(targetPaperId, blockId)
@@ -2384,10 +2622,17 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
     const withSourceAnchor = ensureApBlockId(newLine)
     lines[index] = withSourceAnchor.line
 
+    if (opts.typed) {
+      // Carry on typing after the link.
+      const at = newBody.length - body.slice(to).length
+      nextCaretRef.current = { line: index, start: at, end: at }
+      applyLines(lines, { line: index, column: spaces.length + to }, { line: index, column: spaces.length + at })
+      return { targetBlockId: blockId, sourceBlockId: withSourceAnchor.blockId }
+    }
     onChange(lines.join('\n'))
     setFocusedIndex(null)
     return { targetBlockId: blockId, sourceBlockId: withSourceAnchor.blockId }
-  }, [onChange])
+  }, [onChange, applyLines])
 
   const editBlockAtMenu = useCallback(() => {
     const sel = blockMenu?.selection
@@ -2772,33 +3017,45 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
   const deleteBlockAtMenu = useCallback(() => {
     const sel = blockMenu?.selection
     if (!sel?.length) return
-    const lines = content.split('\n')
-    
-    let indicesToRemove = new Set()
-    sel.forEach(idx => {
-       const { start, end } = getBlockRangeAndIndent(lines, idx)
-       for (let i = start; i <= end; i++) {
-          indicesToRemove.add(i)
-       }
-    })
-
-    const sortedDesc = [...indicesToRemove].sort((a, b) => b - a)
-    sortedDesc.forEach((i) => lines.splice(i, 1))
-
-    if (lines.length === 0) {
-      onChange('')
-      setFocusedIndex(0)
-      setSelectedIndices(new Set())
-      closeBlockMenu()
-      return
-    }
-
-    onChange(lines.join('\n'))
-    const minIdx = Math.min(...sel)
-    setFocusedIndex(Math.min(minIdx, lines.length - 1))
-    setSelectedIndices(new Set())
+    const { lines } = deleteLines(sel)
+    setFocusedIndex(Math.min(Math.min(...sel), lines.length - 1))
     closeBlockMenu()
-  }, [blockMenu, content, onChange, closeBlockMenu])
+  }, [blockMenu, deleteLines, closeBlockMenu])
+
+  // Keys on selected lines: Delete / Backspace, Tab / Shift+Tab and Alt+Up /
+  // Alt+Down. Only while the page itself has the keyboard -- not a line being
+  // edited, another panel, an open menu or a dialog.
+  useEffect(() => {
+    if (!selectedIndices.size || blockMenu) return
+    const onKey = (e) => {
+      if (e.ctrlKey || e.metaKey || e.defaultPrevented) return
+      const active = document.activeElement
+      if (active && active !== document.body && !containerRef.current?.contains(active)) return
+      if (active && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable)) return
+      if (document.querySelector('.modal-overlay, .graph-backdrop, .link-picker-backdrop, .context-backdrop')) return
+      const sel = [...selectedIndicesRef.current]
+      if (!sel.length) return
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.altKey && !e.shiftKey) {
+        e.preventDefault()
+        if (!e.repeat) { setFocusedIndex(null); deleteLines(sel) }
+      } else if (e.key === 'Tab' && !e.altKey) {
+        e.preventDefault()
+        const lines = indentBlocks(contentRef.current.split('\n'), sel, e.shiftKey ? -1 : 1)
+        if (lines) {
+          const at = { line: Math.min(...sel), column: 0 }
+          applyLines(lines, at, at)
+          showAfterEdit(at.line)
+        }
+      } else if (e.altKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault()
+        const res = moveLines(sel, e.key === 'ArrowUp' ? -1 : 1)
+        if (res) setSelectedIndices(new Set(sel.map((i) => res.start + res.from.indexOf(i))))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selectedIndices, blockMenu, deleteLines, applyLines, moveLines, showAfterEdit])
 
   useEffect(() => {
     const onKey = (e) => {
@@ -3058,29 +3315,22 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
         }
         return
       }
-      case 'multiCloze': {
-        const next = getNextClozeNumberInLine(line)
-        if (selStart !== selEnd) {
-          const selected = line.slice(selStart, selEnd)
-          const before = line.slice(0, selStart)
-          const after = line.slice(selEnd)
-          const inserted = `{{c${next}::${selected}}}`
-          line = before + inserted + after
-          const newLine = tableHead ? line : leadingSpaces + line
-          if (tableHead) lines.splice(focusedTable.start, focusedTable.end - focusedTable.start + 1, ...newLine.split('\n'))
-          else lines[focusedIndex] = storeLine(newLine)
-          onChange(lines.join('\n'))
-          const caret = before.length + inserted.length
-          scheduleRestoreSelection(activeBlockInputRef, caret, caret)
-        } else {
-          const snippet = `{{c${next}::cloze text}}`
-          line = line ? `${line} ${snippet}` : snippet
-          const newLine = tableHead ? line : leadingSpaces + line
-          if (tableHead) lines.splice(focusedTable.start, focusedTable.end - focusedTable.start + 1, ...newLine.split('\n'))
-          else lines[focusedIndex] = storeLine(newLine)
-          onChange(lines.join('\n'))
-          scheduleRestoreSelection(activeBlockInputRef, line.length, line.length)
+      // The next cloze number (Ctrl+Shift+C) or the last one again
+      // (Ctrl+Alt+Shift+C). Returns a message when it can't be done.
+      case 'multiCloze':
+      case 'sameCloze': {
+        if (codeLineMap(lines).has(focusedIndex)) return 'Code blocks can’t hold clozes'
+        const r = clozeText(line, selStart, selEnd, action === 'sameCloze')
+        if (r.error) return r.error
+        // Where the cursor is in the stored text, given its place in the box.
+        const stored = (text, at) => {
+          const rows = text.slice(0, at).split('\n')
+          return { line: focusedIndex + rows.length - 1, column: leadingSpaces.length + rows[rows.length - 1].length }
         }
+        if (tableHead) lines.splice(focusedTable.start, focusedTable.end - focusedTable.start + 1, ...r.line.split('\n'))
+        else lines[focusedIndex] = storeLine(leadingSpaces + r.line)
+        nextCaretRef.current = { line: focusedIndex, start: r.selStart, end: r.selEnd }
+        applyLines(lines, stored(line, selEnd), stored(r.line, r.selEnd))
         return
       }
       case 'insertTable': {
@@ -3206,11 +3456,13 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
     else lines[focusedIndex] = storeLine(leadingSpaces + line)
     onChange(lines.join('\n'))
     scheduleRestoreSelection(activeBlockInputRef, line.length, line.length)
-  }, [content, onChange, focusedIndex])
+  }, [content, onChange, focusedIndex, applyLines])
 
   // Expose applyFormat via ref
   useImperativeHandle(ref, () => ({
     applyFormat,
+    unfoldAll: () => setCollapsedIds(new Set()),
+    foldAll: () => { setFocusedIndex(null); setCollapsedIds(foldableIds(contentRef.current)) },
     getTableContext: () => {
       const lines = content.split('\n')
       const idx = focusedIndex ?? 0
@@ -3231,6 +3483,66 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
       }, 50)
     },
     revealBlock,
+    // Undo / redo: back to where the change was. `text` is the paper as it is
+    // about to be drawn; the column counts the line's hidden indent.
+    restoreCaret: ({ line, column }, text) => {
+      const lines = text.split('\n')
+      const table = findTableBounds(lines, line)
+      const index = table ? table.start : line
+      showAfterEdit(index)
+      if (focusedIndexRef.current === null) {
+        setSelectedIndices(new Set([index]))
+        return
+      }
+      const at = column + inputOffset(lines, line)
+      setSelectedIndices(new Set())
+      setFocusedIndex(index)
+      scheduleRestoreSelection(activeBlockInputRef, at, at)
+    },
+    // Find: bring a line into view, unfolding what hides it, without
+    // starting to edit it.
+    showLine: (line) => {
+      const all = blocksRef.current
+      if (!all[line]) return
+      const table = findTableBounds(all.map((b) => b.line), line)
+      const index = table ? table.start : line
+      setSelectedIndices(new Set())
+      setFocusedIndex(null)
+      const parents = all[index].isHidden ? enclosingIds(all, index) : []
+      if (parents.length) setCollapsedIds((prev) => new Set([...prev].filter((id) => !parents.includes(id))))
+      const scroll = () => {
+        const view = containerRef.current
+        const el = view?.querySelector(`[data-line="${index}"]`)
+        if (!el) return
+        const a = el.getBoundingClientRect()
+        const b = view.getBoundingClientRect()
+        if (a.top < b.top || a.bottom > b.bottom) el.scrollIntoView({ block: 'center' })
+      }
+      requestAnimationFrame(scroll)
+      if (parents.length) setTimeout(scroll, 340) // once the unfolding has played
+    },
+    // Find closed: edit the match's line, with the match selected.
+    selectRange: ({ line, start, end }) => {
+      const lines = contentRef.current.split('\n')
+      const table = findTableBounds(lines, line)
+      const by = inputOffset(lines, line)
+      setSelectedIndices(new Set())
+      setFocusedIndex(table ? table.start : line)
+      scheduleRestoreSelection(activeBlockInputRef, start + by, end + by)
+    },
+    // Where the cursor is, { line, column } in the stored text, or null.
+    getCaret: () => {
+      const el = activeBlockInputRef.current
+      const line = focusedIndexRef.current
+      if (!el || line === null) return null
+      const lines = contentRef.current.split('\n')
+      return { line, column: el.selectionStart - inputOffset(lines, line) }
+    },
+    // The text highlighted in the line being edited.
+    getSelectedText: () => {
+      const el = activeBlockInputRef.current
+      return el ? el.value.slice(el.selectionStart, el.selectionEnd) : ''
+    },
     insertDocLink,
     // What "Draft cards" (toolbar / Ctrl+Shift+D) works on right now.
     getDraftContext: () => {
@@ -3272,13 +3584,15 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
       while (i > 0 && !stripApBlockId(lines[i]).trim()) i--
       return { anchorId: lineIdsRef.current.ids[i], headingPath: draftContext([i])?.headingPath || [] }
     },
-  }), [applyFormat, content, focusedIndex, selectedIndices, revealBlock, insertDocLink, draftContext, onChange])
+  }), [applyFormat, content, focusedIndex, selectedIndices, revealBlock, showAfterEdit, insertDocLink, draftContext, onChange, foldableIds])
 
   const multiSelectCount = selectedIndices.size
 
   const handleEditorMouseDown = (e) => {
     // Only capture background clicks, not input or inner elements
     if (e.target.closest('button, a, [role="button"], .block-input, .block-handle, .block-collapse-btn')) return
+    // Pressing on one of several selected lines starts dragging them all.
+    if (e.button === 0 && multiSelectCount > 1 && e.target.closest('.block-row-selected')) return
     if (e.button === 0) {
       setLasso({ startX: e.clientX, startY: e.clientY, curX: e.clientX, curY: e.clientY })
       if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
@@ -3449,7 +3763,7 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
   useEffect(() => () => cancelAnimationFrame(visibleLineRaf.current), [])
 
   return (
-    <div className={`block-editor ${showLineNumbers ? 'with-line-numbers' : ''}`} ref={containerRef} onPaste={handlePaste}
+    <div className={`block-editor ${showLineNumbers ? 'with-line-numbers' : ''}`} ref={containerRef} onPaste={handlePaste} onDragEnd={endDrag}
       onScroll={() => { if (hover) closeHover(); reportVisibleLine() }}
       onMouseDown={(e) => { closeHover(); handleEditorMouseDown(e) }} onClick={(e) => {
       if ((e.target === containerRef.current || e.target.classList.contains('block-editor-pad')) && selectedIndices.size === 0) {
@@ -3510,7 +3824,6 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
                 focused={focusedIndex === i}
                 isSelected={selectedIndices.has(i)}
                 isRevealed={revealedIndex === i}
-                dragDisabled={multiSelectCount > 1}
                 onRowClick={handleBlockRowClick}
                 onChange={handleBlockChange}
                 onKeyDown={handleKeyDown}
@@ -3521,13 +3834,14 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
                 onDragStart={handleDragStart}
                 onDragOver={handleDragOver}
                 onDrop={handleDrop}
-                isDragOver={dragOverIndex === i}
+                dropWhere={dropMark?.index === i ? dropMark.where : ''}
                 onBlockContextMenu={handleBlockContextMenu}
                 onOpenLink={handleOpenLink}
                 activeBlockInputRef={activeBlockInputRef}
                 focusCaretRef={focusCaretRef}
                 hasChildren={b.hasChildren}
                 isCollapsed={collapsedIds.has(b.id)}
+                foldedText={!weakVisible && b.foldedText || ''}
                 onToggleCollapse={toggleCollapse}
                 blockKey={b.id}
                 /* onZettelSearch={handleZettelSearch}  retired with the [[...]] paper links */
@@ -3581,6 +3895,40 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
           onLeave={leaveHover}
           onOpenInAnki={() => { openInBrowser(blocks[hover.index].noteId); closeHover() }}
           onUnsuspend={() => { onUnsuspendNote?.(blocks[hover.index].noteId); closeHover() }}
+        />
+      )}
+      {focusedIndex !== null && !blockMenu && !blocks[focusedIndex]?.code && (
+        <SelectionToolbar
+          key={focusedIndex}
+          inputRef={activeBlockInputRef}
+          areaRef={containerRef}
+          content={content}
+          onFormat={applyFormat}
+          onProblem={(text) => onNotify?.(text, 'error')}
+          onLink={(range) => onRequestCreateLinkRef.current?.({ ...range, index: focusedIndex })}
+        />
+      )}
+      {slashItems.length > 0 && (
+        <SlashMenu
+          inputRef={activeBlockInputRef}
+          items={slashItems}
+          grouped={!slashSearch}
+          selected={slash.selected}
+          onHover={(selected) => setSlash({ index: slash.index, selected })}
+          onPick={pickSlash}
+          onClose={closeSlash}
+        />
+      )}
+      {linkItems.length > 0 && (
+        <SlashMenu
+          inputRef={activeBlockInputRef}
+          items={linkItems}
+          selected={linking.selected}
+          onHover={(selected) => setLinking({ ...linking, selected })}
+          onPick={pickLink}
+          onClose={closeLinking}
+          label="Link to"
+          hint="Enter to link · Esc, or type ]] to end, for a card tag"
         />
       )}
       {blockMenu && (

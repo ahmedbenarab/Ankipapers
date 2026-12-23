@@ -1,6 +1,6 @@
-import { getBlockType } from './blockFormat'
-import { stripApBlockId } from './docLinks'
-import { flagNumber, flagWordIn } from './cardFlags'
+import { getBlockType } from './blockFormat.js'
+import { stripApBlockId } from './docLinks.js'
+import { flagNumber, flagWordIn } from './cardFlags.js'
 
 /**
  * The open paper's outline for the sidebar: every H1–H3 heading with how many
@@ -66,6 +66,31 @@ export function buildOutline(content, statusOf = () => null, suspendedOf = () =>
   }
   for (const h of items) h.allSuspended = h.cards > 0 && h.fullySuspended === h.cards
   return items
+}
+
+/** Every heading of a paper, H1 to H6: [{ index, level, text }]. */
+export function listHeadings(content) {
+  const found = []
+  let inFence = false
+  String(content || '').split('\n').forEach((line, index) => {
+    if (/^\s*```/.test(line)) { inFence = !inFence; return }
+    const marks = !inFence && /^\s*(#{1,6})\s/.exec(line)
+    if (marks && getBlockType(stripApBlockId(line)) === 'heading') {
+      found.push({ index, level: marks[1].length, text: headingText(line) || 'Untitled heading' })
+    }
+  })
+  return found
+}
+
+/** The headings a line sits under, outermost first, itself included. */
+export function headingPath(headings, line) {
+  const path = []
+  for (const h of headings) {
+    if (h.index > line) break
+    while (path.length && path[path.length - 1].level >= h.level) path.pop()
+    path.push(h)
+  }
+  return path
 }
 
 /** The heading a line sits under (the last outline item at or above it). */

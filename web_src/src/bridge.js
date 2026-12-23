@@ -108,6 +108,16 @@ export async function generateCards(id, ankiEditConflict = 'preserve') {
   return call('generate_cards', { paper_id: id, anki_edit_conflict: policy });
 }
 
+/** The cards a line makes, as Anki will show them (core/card_preview.py). */
+export async function previewCard(content, line) {
+  return call('preview_card', { content, line });
+}
+
+/** What generateCards would change, without changing it (core/change_review.py). */
+export async function reviewChanges(paperId) {
+  return call('review_changes', { paper_id: paperId });
+}
+
 export async function checkAnkiEditConflicts(paperId) {
   return call('check_anki_edit_conflicts', { paper_id: paperId });
 }
@@ -391,6 +401,23 @@ function createMockBridge() {
     // Slightly slow, like the real thing, so progress is visible in dev.
     generate_cards: () => new Promise((r) => setTimeout(() => r({ created: 3, updated: 1, deleted: 0 }), 250)),
     check_anki_edit_conflicts: () => ({ conflicts: [] }),
+    review_changes: () => ({
+      created: [{ line: 2, type: 'basic', text: 'Best drug → ACE inhibitor', cards: 1 }, { line: 4, type: 'reversible', text: 'LVEF ⇔ ejection fraction', cards: 2 }],
+      updated: [
+        { line: 6, type: 'basic', text: 'First-line rate control → beta-blocker', conflict: false, tags_added: ['UWorldABIM::3252'], tags_removed: [], cards_removed: 0, reviews_lost: 0,
+          fields: [{ name: 'Answer', before: 'digoxin', after: 'beta-blocker', look_only: false }, { name: 'Headings', before: 'Heart', after: 'Heart', look_only: true }] },
+        { line: 8, type: 'cloze', text: '[BNP] rises', conflict: true, tags_added: [], tags_removed: [], cards_removed: 0, reviews_lost: 0,
+          fields: [{ name: 'Text', before: '[BNP] rises a lot', after: '[BNP] rises', look_only: false }] },
+      ],
+      removed: [{ type: 'basic', text: 'Old question → old answer', cards: 1, reviews: 12 }],
+      deck: 'Medicine', deck_is_new: false, flags_changed: 0, unknown_tag_lines: [], kept_as_cards: [],
+    }),
+    // Only "Question >> Answer" lines; the real one is core/card_preview.py.
+    preview_card: ({ content, line }) => {
+      const [front, back] = (content.split('\n')[line] || '').replace(/<!--.*?-->/g, '').split('>>');
+      const q = `<div class="ankipapers-card"><b>${front}</b>`;
+      return { line, start: 0, night: false, reason: 'plain', cards: back ? [{ label: 'Basic', css: '', question: `${q}</div>`, answer: `${q}<hr>${back}</div>` }] : [] };
+    },
     get_decks: () => ['Default', 'Biology', 'Medicine'],
     get_folders: () => folderTree,
     create_folder: () => ({ ok: true }),
@@ -479,14 +506,14 @@ function createMockBridge() {
       ? { error: 'That tag already belongs to another shortcut.' } : { ok: true }),
     get_settings: () => ({
       default_deck: 'Default', auto_save_interval_seconds: 30, font_size: 14,
-      font_family: 'JetBrains Mono', editor_theme: 'dark', show_card_indicators: true, show_heading_card_counts: true, show_suspended_cards: true, suspended_card_opacity: 85, show_line_numbers: true, color_scheme: 'carolina', weak_spot_markers: true,
-      anki_edit_conflict: 'ask', ai_enabled: true, feynman_enabled: true, feynman_show_scores: true, feynman_provider: 'gemini',
+      font_family: 'JetBrains Mono', editor_theme: 'dark', show_card_indicators: true, show_heading_path: true, show_heading_card_counts: true, show_suspended_cards: true, suspended_card_opacity: 85, show_line_numbers: true, color_scheme: 'mono', weak_spot_markers: true,
+      anki_edit_conflict: 'ask', review_before_adding: 'always', ai_enabled: true, feynman_enabled: true, feynman_show_scores: true, feynman_provider: 'gemini',
       tag_shortcuts: [{ shortcut: 'uw', tag: 'UWorldABIM', old: [] }, { shortcut: 'ab', tag: 'AMBOSS', old: [] }],
     }),
     // Mirrors gui/bridge.py: a changed card_style reports it was applied.
     save_settings: ({ settings }) => {
-      const prev = createMockBridge._cardStyle || 'basic|carolina'
-      const next = `${(settings && settings.card_style) || 'basic'}|${(settings && settings.color_scheme) || 'carolina'}`
+      const prev = createMockBridge._cardStyle || 'basic|mono'
+      const next = `${(settings && settings.card_style) || 'basic'}|${(settings && settings.color_scheme) || 'mono'}`
       createMockBridge._cardStyle = next
       return next !== prev ? { ok: true, card_style_applied: true } : { ok: true }
     },
@@ -544,7 +571,7 @@ if (typeof window !== 'undefined') {
     call,
     initBridge,
     listPapers, loadPaper, savePaper, createPaper, deletePaper, movePaperToFolder,
-    generateCards, checkAnkiEditConflicts,
+    generateCards, reviewChanges, checkAnkiEditConflicts,
     getDecks, getFolders, createFolder, deleteFolder, renameFolder, moveFolder,
     getMediaDir, pickImage, getClipboardText, pasteImage,
     openInBrowser, diagnoseCrosslink, moveCardsToDeck,

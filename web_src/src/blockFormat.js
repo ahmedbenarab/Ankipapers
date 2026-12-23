@@ -12,7 +12,7 @@
  * Both the editor and the exporter now import from here, so the two views of a
  * document cannot disagree.
  */
-import { AP_LINK_RE } from './docLinks'
+import { AP_LINK_RE } from './docLinks.js'
 
 // ─── Card separators ────────────────────────────────
 // Basic card: "Question >> Answer", split at the first ">>". The
@@ -74,6 +74,93 @@ export function toggleTagSegment(line, selStart, selEnd, tag, emptyPlaceholder =
     selStart: a + open.length,
     selEnd: a + open.length + inner.length,
   }
+}
+
+/**
+ * Take `prefix`/`suffix` off when they sit right around the selection, so
+ * pressing a format's button again undoes it. A cloze may be numbered
+ * ({{c1::text}}). Returns null when they are not there.
+ */
+export function unwrapSegment(line, a, b, prefix, suffix) {
+  if (a >= b || !line.startsWith(suffix, b)) return null
+  let head = line.slice(0, a)
+  if (prefix === '{{') {
+    const m = /\{\{(?:c\d+::)?$/.exec(head)
+    if (!m) return null
+    head = head.slice(0, m.index)
+  } else {
+    if (!head.endsWith(prefix)) return null
+    head = head.slice(0, -prefix.length)
+    // Half of a longer run ($$x$$, ``x``) is a different mark.
+    if (head.endsWith(prefix[0]) || line[b + suffix.length] === suffix[0]) return null
+  }
+  return { line: head + line.slice(a, b) + line.slice(b + suffix.length), selStart: head.length, selEnd: head.length + b - a }
+}
+
+/** The formats right around a selection: those whose button would take them off. */
+export function formatsAround(line, a, b) {
+  const on = new Set()
+  const tags = { bold: 'b', italic: 'i', underline: 'u', subscript: 'sub', superscript: 'sup' }
+  for (const [action, tag] of Object.entries(tags)) {
+    if (toggleTagSegment(line, a, b, tag).line.length < line.length) on.add(action)
+  }
+  const marks = { strikethrough: ['~~', '~~'], inlineCode: ['`', '`'], math: ['$', '$'], cloze: ['{{', '}}'] }
+  for (const [action, [p, s]] of Object.entries(marks)) if (unwrapSegment(line, a, b, p, s)) on.add(action)
+  return on
+}
+
+/** Whether making the selection a cloze would put one inside another. */
+export function clozeWouldNest(line, a, b) {
+  if (unwrapSegment(line, a, b, '{{', '}}')) return false
+  const before = line.slice(0, a)
+  return /\{\{|\}\}/.test(line.slice(a, b)) || before.lastIndexOf('{{') > before.lastIndexOf('}}')
+}
+
+// What makes a line a heading, list item, quote or supplement.
+const LINE_MARKER_RE = /^\s*(?:(?:#{1,6}|[-*+>]|&&|\d+\.)\s+)?/
+
+/**
+ * Make the selection (a-b of `text`) a numbered cloze: the next number in its
+ * line, or with `same` the last number used there, so both hide on one card.
+ * Nothing selected leaves an empty one to type in; a cloze already right around
+ * the selection comes off. The line's marker, its hidden comments and the
+ * spaces at the selection's ends stay outside. Returns { line, selStart,
+ * selEnd }, `line` being the whole new text, or { error } to show.
+ */
+export function clozeText(text, a, b, same = false) {
+  const from = a > 0 ? text.lastIndexOf('\n', a - 1) + 1 : 0
+  const row = text.slice(from).split('\n')[0]
+  if (b > from + row.length) return { error: 'Select text within one line to make a cloze' }
+  const bare = unwrapSegment(text, a, b, '{{', '}}')
+  if (bare) return bare
+  const comment = row.indexOf('<!--')
+  const lo = from + LINE_MARKER_RE.exec(row)[0].length
+  const hi = Math.max(lo, from + (comment === -1 ? row.length : comment))
+  let start = Math.min(Math.max(a, lo), hi)
+  let end = Math.min(Math.max(b, lo), hi)
+  if (a !== b) {
+    const trimmed = trimSelection(text.slice(from, from + row.length), start - from, end - from)
+    if (!trimmed) return { error: 'Select some text, within one table cell, to make a cloze' }
+    start = from + trimmed.start
+    end = from + trimmed.end
+  }
+  if (clozeWouldNest(row, start - from, end - from)) return { error: 'Part of this is already a cloze' }
+  const used = [...row.matchAll(/\{\{c(\d+)::/g)].map((m) => Number(m[1]))
+  const n = same ? used[used.length - 1] || 1 : Math.max(0, ...used) + 1
+  const head = `{{c${n}::`
+  const at = start === end ? start + head.length : end + head.length + 2
+  return { line: text.slice(0, start) + head + text.slice(start, end) + '}}' + text.slice(end), selStart: at, selEnd: at }
+}
+
+/**
+ * A selection without the spaces at its ends, or null when formatting it makes
+ * no sense: nothing but spaces, several rows, or more than one table cell.
+ */
+export function trimSelection(text, a, b) {
+  const picked = text.slice(a, b)
+  if (!picked.trim() || picked.includes('\n')) return null
+  if (picked.includes('|') && parseTableRow(text.split('\n')[0])) return null
+  return { start: a + picked.search(/\S/), end: a + picked.trimEnd().length }
 }
 
 // ─── macOS Text Replacements ────────────────────────

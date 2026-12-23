@@ -11,7 +11,7 @@
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
   background: transparent; color: var(--accent);
   border: 1px solid rgba(var(--tint-rgb), 0.45); border-radius: var(--radius-sm);
-  padding: 4px 9px; font-size: 12px; font-family: var(--font-sans); font-weight: 500;
+  height: 28px; padding: 0 9px; font-size: 12px; font-family: var(--font-sans); font-weight: 500;
   cursor: pointer; transition: all var(--transition);
 }
 .header-ai-btn:hover { background: var(--bg-hover); border-color: var(--accent); }
@@ -48,7 +48,7 @@
   border-top: 1px dashed rgba(var(--tint-rgb), 0.28);
   border-left: 2px dashed var(--accent);
   padding: 4px 6px 4px 10px;
-  font-family: var(--font-mono); font-size: 13px; line-height: 1.7; color: var(--text-primary);
+  font-family: var(--font-sans); font-size: 14px; line-height: 1.6; color: var(--text-primary);
 }
 .draft-line .draft-text { flex: 1; opacity: 0.85; cursor: text; white-space: pre-wrap; word-break: break-word; }
 .draft-line:hover .draft-text { opacity: 1; }
@@ -306,7 +306,6 @@ table.fs-map select { width: 100%; background: var(--bg-surface); color: var(--t
 }
 .editor-toolbar.scrollable > * { flex-shrink: 0; }
 .editor-toolbar.scrollable .editor-toolbar-end { flex-wrap: nowrap; max-width: none; }
-.editor-toolbar.scrollable .deck-select { flex: 1 0 160px; }
 .editor-toolbar.scrollable::-webkit-scrollbar { height: 4px; }
 .editor-toolbar.scrollable::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
 .editor-toolbar.scrollable::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
@@ -314,7 +313,7 @@ table.fs-map select { width: 100%; background: var(--bg-surface); color: var(--t
 .context-item-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
 
 /* ─── Feynman panel (FeynmanPanel.jsx) ─────────────────────────────── */
-.header-feynman-btn { font: 600 15px/16px Georgia, 'Times New Roman', serif; width: 28px; justify-content: center; }
+.feynman-f { font: 600 15px/16px Georgia, 'Times New Roman', serif; width: 16px; text-align: center; }
 .feynman-panel { display: flex; flex-direction: column; width: 320px; min-width: 280px; height: 100%; background: var(--bg-secondary); border-left: 1px solid var(--border); }
 .feynman-badge {
   width: 20px; height: 20px; border-radius: 5px; background: var(--accent-fill); color: var(--on-accent);

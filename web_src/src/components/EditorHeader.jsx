@@ -1,6 +1,8 @@
-import React, { useEffect, useId, useRef } from 'react'
-import { Pencil, Eye, FileInput, FileText, Link2, ChevronLeft, ChevronRight, Sparkles, MessageCircle, Paperclip, BookOpen, Globe, Share } from 'lucide-react'
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Pencil, Eye, FileInput, FileText, Link2, ChevronLeft, ChevronRight, Sparkles, MessageCircle, Paperclip, BookOpen, Globe, Share, Search, Maximize2, MoreHorizontal, PanelRight, WalletCards } from 'lucide-react'
 import FormattingButtons from './FormattingToolbar'
+import ToolbarMenu from './ToolbarMenu'
+import DeckPicker from './DeckPicker'
 import ToolbarTimer from './ToolbarTimer'
 
 // Lucide has no PDF icon, so this one is drawn to match its icons: a page in
@@ -25,11 +27,45 @@ function PdfIcon({ size = 16 }) {
   )
 }
 
-// The one toolbar under the tabs: back/forward, deck picker, timer and formatting
-// buttons on the left (the deck picker stretches to fill the row), view
-// mode / import-export / panel toggles pinned to the right. The paper is
-// renamed from its tab (right-click → Rename), not from here.
-export default function EditorHeader({ canBack, canForward, onBack, onForward, deckName, decks, viewMode, showSourcePanel, showLinksPanel, onFormat, onDeckChange, onViewChange, onToggleSource, onToggleLinks, onExportPdf, onExportMarkdown, onImportMarkdown, onShare, aiEnabled = true, onDraftCards, showAskPanel, onToggleAsk, showWebBrowser = false, onToggleWebBrowser, sourceCount = 0, scrollable = false, chapterBar = null, showFeynman = false, onToggleFeynman = null }) {
+// The Feynman panel's F.
+const FeynmanIcon = () => <b className="feynman-f" aria-hidden="true">F</b>
+
+/**
+ * How far the toolbar has to fold to keep to one row: 0 everything, 1 without
+ * labels, 2 bold, italic and underline in the text menu, 3 the panels in a menu
+ * and headings and lists under +. It depends on the deck's name, the timer and
+ * which panels are on, so it is measured: start from 0, fold while it is too wide.
+ */
+function useFit(barRef, timerRef, contents) {
+  const [size, setSize] = useState('')
+  useLayoutEffect(() => {
+    let fonts = 0
+    const measure = () => setSize(`${barRef.current?.clientWidth} ${timerRef.current?.offsetWidth} ${fonts}`)
+    const seen = new ResizeObserver(measure)
+    seen.observe(barRef.current)
+    seen.observe(timerRef.current)
+    let gone = false
+    document.fonts?.ready.then(() => { if (!gone) { fonts = 1; measure() } })
+    return () => { gone = true; seen.disconnect() }
+  }, [barRef, timerRef])
+
+  const key = `${size} ${contents}`
+  const [fit, setFit] = useState({ key, level: 0 })
+  if (fit.key !== key) setFit({ key, level: 0 })
+  useLayoutEffect(() => {
+    const bar = barRef.current
+    const wraps = bar.lastElementChild.offsetTop > bar.firstElementChild.offsetTop + 14 || bar.scrollWidth > bar.clientWidth + 1
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- measured, then folded, before it is painted
+    if (wraps && fit.level < 3) setFit({ key: fit.key, level: fit.level + 1 })
+  }, [barRef, fit])
+  return fit.level
+}
+
+// The one toolbar under the tabs. Left: back/forward, the paper's deck, the
+// timer. Middle: writing tools and card marks. Right: view, find, the panels,
+// and a menu for import and export. The paper is renamed from its tab
+// (right-click → Rename), not from here.
+export default function EditorHeader({ canBack, canForward, onBack, onForward, deckName, decks, onDecksOpen, viewMode, showSourcePanel, showLinksPanel, showCardPreview = false, onToggleCardPreview, onFormat, onDeckChange, onViewChange, onToggleSource, onToggleLinks, onExportPdf, onExportMarkdown, onImportMarkdown, onShare, aiEnabled = true, onDraftCards, showAskPanel, onToggleAsk, showWebBrowser = false, onToggleWebBrowser, sourceCount = 0, scrollable = false, chapterBar = null, showFeynman = false, onToggleFeynman = null, findOpen = false, onToggleFind, onFocusMode }) {
   // Settings → Toolbar → Scroll sideways: one row that scrolls instead of
   // wrapping. A mouse wheel scrolls it too, like the tab strip.
   const barRef = useRef(null)
@@ -46,146 +82,111 @@ export default function EditorHeader({ canBack, canForward, onBack, onForward, d
     return () => bar.removeEventListener('wheel', onWheel)
   }, [scrollable])
 
+  const timerRef = useRef(null)
+
+  // Panels that open beside the paper. Feynman is off by default (Settings →
+  // AI → Feynman panel), so its F is only here once it's turned on.
+  const panels = [
+    { on: showCardPreview, icon: WalletCards, label: 'Card preview', title: 'See the card this line makes (Ctrl+Shift+K)', keys: 'Ctrl+Shift+K', run: onToggleCardPreview },
+    { on: showLinksPanel, icon: Link2, label: 'Links', title: 'Links to and from this document', run: onToggleLinks },
+    { on: showSourcePanel, icon: Paperclip, label: 'Sources', title: 'Sources: files and web pages for this paper', run: onToggleSource, badge: sourceCount },
+    aiEnabled && onToggleAsk && { on: showAskPanel, icon: MessageCircle, label: 'Ask', title: 'Ask about this paper (Ctrl+Shift+A)', keys: 'Ctrl+Shift+A', run: onToggleAsk },
+    aiEnabled && onToggleFeynman && {
+      on: showFeynman, icon: FeynmanIcon, label: 'Feynman', run: onToggleFeynman,
+      title: showFeynman ? 'Close the Feynman panel' : 'Feynman: explain a heading out loud and see how much of it you covered',
+    },
+    onToggleWebBrowser && { on: showWebBrowser, icon: Globe, label: 'Web browser', title: showWebBrowser ? 'Close the web browser' : 'Open a web browser beside the editor', run: onToggleWebBrowser },
+  ].filter(Boolean)
+  const level = useFit(barRef, timerRef, `${deckName} ${panels.length} ${aiEnabled} ${scrollable}`)
+
+  const more = [
+    // The button goes in here when the toolbar is at its narrowest.
+    ...(level >= 3 ? [{ icon: Maximize2, label: 'Focus mode', keys: 'Ctrl+Shift+F', run: onFocusMode }, 'sep'] : []),
+    { icon: FileInput, label: 'Import Markdown or a shared paper…', run: onImportMarkdown },
+    'sep',
+    { icon: FileText, label: 'Export as Markdown', run: onExportMarkdown },
+    { icon: PdfIcon, label: 'Export as PDF', run: onExportPdf },
+    ...(onShare ? [{ icon: Share, label: 'Share with its pictures (.zip)', run: onShare }] : []),
+    // Only on a paper that is a chapter of its folder's book or course. Grayed
+    // out while Settings → Chapter Bar shows the bar on every paper.
+    ...(chapterBar ? ['sep', {
+      icon: BookOpen, label: 'Chapter bar on this paper', checked: !!chapterBar.on, disabled: chapterBar.global, run: chapterBar.onToggle,
+      title: chapterBar.global ? 'On for every paper (Settings → Chapter Bar)' : undefined,
+    }] : []),
+  ]
+
   return (
-    <div className={`editor-toolbar ${scrollable ? 'scrollable' : ''}`} ref={barRef}>
-      <button className="header-icon-btn" title="Back (Ctrl+Alt+←)" aria-label="Back"
-        disabled={!canBack} onClick={onBack}>
-        <ChevronLeft size={16} />
-      </button>
-      <button className="header-icon-btn" title="Forward (Ctrl+Alt+→)" aria-label="Forward"
-        disabled={!canForward} onClick={onForward}>
-        <ChevronRight size={16} />
-      </button>
+    <div className={`editor-toolbar${scrollable ? ' scrollable' : ''}${level > 0 ? ' compact' : ''}`} ref={barRef}>
+      <div className="tb-group">
+        <button className="header-icon-btn" title="Back (Ctrl+Alt+←)" aria-label="Back"
+          disabled={!canBack} onClick={onBack}>
+          <ChevronLeft size={16} />
+        </button>
+        <button className="header-icon-btn" title="Forward (Ctrl+Alt+→)" aria-label="Forward"
+          disabled={!canForward} onClick={onForward}>
+          <ChevronRight size={16} />
+        </button>
+      </div>
 
-      <div className="fmt-sep" />
+      <div className="tb-group">
+        <DeckPicker value={deckName} decks={decks} onChange={onDeckChange} onOpen={onDecksOpen}
+          title={`Deck for this paper's cards: ${deckName.replaceAll('::', ' › ')}`} />
+        <div ref={timerRef}><ToolbarTimer /></div>
+      </div>
 
-      <label className="header-label">Deck:</label>
-      <select className="deck-select" value={deckName} title={deckName}
-        onChange={e => onDeckChange(e.target.value)}>
-        {decks.map(d => <option key={d} value={d}>{d}</option>)}
-        {!decks.includes(deckName) && <option value={deckName}>{deckName}</option>}
-      </select>
-
-      {/* The countdown timer: one icon until clicked. Opening it narrows the
-          deck picker, which stretches to fill the row, so nothing wraps. */}
-      <ToolbarTimer />
-
-      <div className="fmt-sep" />
-
-      <FormattingButtons onFormat={onFormat} />
+      <FormattingButtons onFormat={onFormat} fold={level - 1} />
 
       {aiEnabled && onDraftCards && (
-        <>
-          <div className="fmt-sep" />
-          <button className="header-ai-btn" title="Draft cards from the selected lines (Ctrl+Shift+D)" onClick={onDraftCards}>
-            <Sparkles size={14} />
-            <span>Draft cards</span>
-          </button>
-        </>
+        <button className="header-ai-btn" title="Draft cards from the selected lines (Ctrl+Shift+D)" aria-label="Draft cards" onClick={onDraftCards}>
+          <Sparkles size={14} />
+          <span className="tb-label">Draft cards</span>
+        </button>
       )}
 
-      {/* margin-left: auto pushes this group to the right end, and it wraps
-          as one unit when the window is too narrow for a single row. */}
+      {/* Pinned to the right end; wraps as one unit when there is no room. */}
       <div className="editor-toolbar-end">
-        <div className="fmt-sep" />
-
-        <div className="view-toggle">
-          <button className={`view-toggle-btn ${viewMode === 'blocks' ? 'active' : ''}`}
-            onClick={() => onViewChange('blocks')}>
+        <div className="view-toggle" role="group" aria-label="View">
+          <button className={`view-toggle-btn ${viewMode === 'blocks' ? 'active' : ''}`} title="Editor view (Ctrl+Shift+E switches)"
+            aria-label="Editor view" aria-pressed={viewMode === 'blocks'} onClick={() => onViewChange('blocks')}>
             <Eye size={13} />
-            <span>Editor</span>
+            <span className="tb-label">Editor</span>
           </button>
-          <button className={`view-toggle-btn ${viewMode === 'source' ? 'active' : ''}`}
-            onClick={() => onViewChange('source')}>
+          <button className={`view-toggle-btn ${viewMode === 'source' ? 'active' : ''}`} title="Source view (Ctrl+Shift+E switches)"
+            aria-label="Source view" aria-pressed={viewMode === 'source'} onClick={() => onViewChange('source')}>
             <Pencil size={13} />
-            <span>Source</span>
+            <span className="tb-label">Source</span>
           </button>
         </div>
 
-        <div className="fmt-sep" />
-
-        <button className="header-icon-btn" title="Import Markdown or a shared paper" onClick={onImportMarkdown}>
-          <FileInput size={16} />
-        </button>
-        <button className="header-icon-btn" title="Export Markdown" onClick={onExportMarkdown}>
-          <FileText size={16} />
-        </button>
-        <button className="header-icon-btn" title="Export PDF" onClick={onExportPdf}>
-          <PdfIcon size={16} />
-        </button>
-        {onShare && (
-          <button className="header-icon-btn" title="Share this paper with its pictures (.zip)" onClick={onShare}>
-            <Share size={16} />
+        <div className="tb-group">
+          <button className={`header-icon-btn ${findOpen ? 'active' : ''}`} title="Find and replace in this paper (Ctrl+F)"
+            aria-label="Find and replace" aria-pressed={findOpen}
+            onMouseDown={(e) => e.preventDefault()} onClick={onToggleFind}>
+            <Search size={16} />
           </button>
-        )}
+          {level < 3 && (
+            <button className="header-icon-btn" title="Focus mode: only the page (Ctrl+Shift+F)" aria-label="Focus mode"
+              onMouseDown={(e) => e.preventDefault()} onClick={onFocusMode}>
+              <Maximize2 size={15} />
+            </button>
+          )}
+        </div>
 
-        <div className="fmt-sep" />
+        <div className="tb-group" role="group" aria-label="Panels">
+          {level < 3 ? panels.map(({ on, icon: Icon, label, title, run, badge }) => (
+            <button key={label} type="button" className={`header-icon-btn ${on ? 'active' : ''}`} title={title} aria-label={label} aria-pressed={!!on} onClick={run}>
+              <Icon size={16} />
+              {badge > 0 && <span className="badge">{badge}</span>}
+            </button>
+          )) : (
+            <ToolbarMenu icon={PanelRight} title="Panels beside the paper" active={panels.some((p) => p.on)}
+              items={panels.map(({ on, icon, label, keys, run }) => ({ icon, label, keys, run, checked: !!on }))} />
+          )}
+        </div>
 
-        <button
-          className={`header-icon-btn ${showLinksPanel ? 'active' : ''}`}
-          title="Links to and from this document"
-          onClick={onToggleLinks}
-        >
-          <Link2 size={16} />
-        </button>
-
-        {/* Only on a paper that is a chapter of its folder's book or course:
-            shows the chapter bar for this paper. Grayed out while Settings →
-            Chapter bar shows it on every paper. */}
-        {chapterBar && (
-          <button
-            className={`header-icon-btn ${chapterBar.on ? 'active' : ''}`}
-            disabled={chapterBar.global}
-            title={chapterBar.global
-              ? 'The chapter bar is on for every paper (Settings → Chapter Bar)'
-              : chapterBar.on ? 'Hide the chapter bar for this paper' : 'Show the chapter bar for this paper'}
-            onClick={chapterBar.onToggle}
-          >
-            <BookOpen size={16} />
-          </button>
-        )}
-
-        {aiEnabled && onToggleAsk && (
-          <button
-            className={`header-icon-btn ${showAskPanel ? 'active' : ''}`}
-            title="Ask about this paper (Ctrl+Shift+A)"
-            onClick={onToggleAsk}
-          >
-            <MessageCircle size={16} />
-          </button>
-        )}
-
-        {/* Settings → AI → Feynman panel: off by default, so the F is only
-            here once it's turned on. */}
-        {aiEnabled && onToggleFeynman && (
-          <button
-            className={`header-icon-btn header-feynman-btn ${showFeynman ? 'active' : ''}`}
-            title={showFeynman ? 'Close the Feynman panel' : 'Feynman: explain a heading out loud and see how much of it you covered'}
-            aria-label="Feynman"
-            onClick={onToggleFeynman}
-          >
-            F
-          </button>
-        )}
-
-        <button
-          className={`header-icon-btn ${showSourcePanel ? 'active' : ''}`}
-          title="Sources: files and web pages for this paper"
-          onClick={onToggleSource}
-        >
-          <Paperclip size={16} />
-          {sourceCount > 0 && <span className="badge">{sourceCount}</span>}
-        </button>
-
-        {onToggleWebBrowser && (
-          <button
-            className={`header-icon-btn ${showWebBrowser ? 'active' : ''}`}
-            title={showWebBrowser ? 'Close the web browser' : 'Open a web browser beside the editor'}
-            onClick={onToggleWebBrowser}
-          >
-            <Globe size={16} />
-          </button>
-        )}
+        <div className="tb-group">
+          <ToolbarMenu icon={MoreHorizontal} title="Import, export and share" items={more} chevron={false} />
+        </div>
       </div>
     </div>
   )

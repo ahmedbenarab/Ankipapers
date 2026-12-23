@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import DeckPicker from './DeckPicker'
 import { Settings as SettingsIcon, Save, Sun, Moon, HardDrive, Palette, PenLine, Layers, BookOpen, Sparkles, Keyboard, Plus, X, ArrowRight } from 'lucide-react'
 import { exportPapersToDisk } from '../bridge'
 import SettingsAI from './SettingsAI'
@@ -27,7 +28,7 @@ const TABS = [
 // The tab you were last on, for the next time Settings opens this session.
 let lastTab = 'appearance'
 
-export default function Settings({ settings, onSave, onClose, onConvertEmphasis, initialSection = null }) {
+export default function Settings({ settings, onSave, onClose, onConvertEmphasis, initialSection = null, decks = [], onDecksOpen }) {
   const [local, setLocal] = useState({ ...settings })
   const update = (key, value) => setLocal(prev => ({ ...prev, [key]: value }))
   // "Set up AI" buttons elsewhere open Settings straight on the AI tab.
@@ -108,7 +109,7 @@ export default function Settings({ settings, onSave, onClose, onConvertEmphasis,
               <div className="theme-toggle-group scheme-toggle-group">
                 {COLOR_SCHEMES.map(({ id, label, swatch }) => (
                   <button key={id}
-                    className={`theme-btn ${(local.color_scheme || 'carolina') === id ? 'active' : ''}`}
+                    className={`theme-btn ${(local.color_scheme || 'mono') === id ? 'active' : ''}`}
                     onClick={() => update('color_scheme', id)}>
                     <span className="scheme-swatch" style={{ background: swatch }} aria-hidden="true" />
                     {label}
@@ -135,8 +136,8 @@ export default function Settings({ settings, onSave, onClose, onConvertEmphasis,
 
               <label className="settings-label">Toolbar</label>
               <p className="settings-field-hint">
-                On a narrow window the toolbar can either wrap onto a second line or stay on one line
-                that scrolls sideways (with the trackpad, a mouse wheel, or the thin scrollbar under it).
+                On a narrow window the toolbar folds its tools into menus. When that isn't enough it can
+                wrap onto a second line, or stay on one line that scrolls sideways (with the trackpad, a mouse wheel, or the thin scrollbar under it).
               </p>
               <div className="theme-toggle-group">
                 <button
@@ -166,6 +167,17 @@ export default function Settings({ settings, onSave, onClose, onConvertEmphasis,
                   onChange={e => update('show_line_numbers', e.target.checked)} />
                 <span className="toggle-slider" />
                 <span className="toggle-text">{local.show_line_numbers !== false ? 'Enabled' : 'Disabled'}</span>
+              </label>
+
+              <label className="settings-label">Heading Path</label>
+              <p className="settings-field-hint">
+                The line above the page that shows which headings you are under as you scroll. Click one to go to it.
+              </p>
+              <label className="settings-toggle">
+                <input type="checkbox" checked={local.show_heading_path !== false}
+                  onChange={e => update('show_heading_path', e.target.checked)} />
+                <span className="toggle-slider" />
+                <span className="toggle-text">{local.show_heading_path !== false ? 'Shown' : 'Hidden'}</span>
               </label>
 
               <label className="settings-label">Card Type Badges</label>
@@ -247,8 +259,8 @@ export default function Settings({ settings, onSave, onClose, onConvertEmphasis,
           {tab === 'cards' && (
             <div className="settings-grid">
               <label className="settings-label">Default Deck</label>
-              <input className="modal-input" value={local.default_deck || 'Default'}
-                onChange={e => update('default_deck', e.target.value)} />
+              <DeckPicker full value={local.default_deck || 'Default'} decks={decks} onOpen={onDecksOpen}
+                onChange={(name) => update('default_deck', name)} />
 
               <label className="settings-label">Card Style</label>
               <p className="settings-field-hint">
@@ -318,6 +330,22 @@ export default function Settings({ settings, onSave, onClose, onConvertEmphasis,
                 {shortcutProblem && <p className="tag-shortcuts-problem" role="alert">{shortcutProblem}</p>}
               </div>
 
+              <label className="settings-label" htmlFor="review-before-adding">Review Changes</label>
+              <p className="settings-field-hint">
+                Before Add Cards to Anki does anything, list the cards it will add, change and remove.
+              </p>
+              <select
+                id="review-before-adding"
+                className="deck-select"
+                style={{ width: '100%', marginBottom: 12 }}
+                value={local.review_before_adding || 'always'}
+                onChange={(e) => update('review_before_adding', e.target.value)}
+              >
+                <option value="always">Always show it (recommended)</option>
+                <option value="removals">Only when cards would be removed</option>
+                <option value="never">Never, add straight away</option>
+              </select>
+
               <label className="settings-label">When Anki note differs from paper</label>
               <p className="settings-field-hint">
                 Applies when the paper line is unchanged but the note was edited in Browse / note editor.
@@ -342,8 +370,8 @@ export default function Settings({ settings, onSave, onClose, onConvertEmphasis,
               <p className="settings-field-hint">
                 The line above a paper that is a chapter of its folder's book or course: which book,
                 which chapter, and a step to the previous or next one. On shows it on every such
-                paper. Off hides it, except on papers where you've turned it on with the book
-                button in the toolbar.
+                paper. Off hides it, except on papers where you've turned it on from the ⋯
+                menu in the toolbar.
               </p>
               <label className="settings-toggle">
                 <input type="checkbox" checked={local.show_chapter_bar === true}

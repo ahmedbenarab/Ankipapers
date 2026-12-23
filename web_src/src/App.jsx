@@ -1,13 +1,16 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react'
+import { Minimize2 } from 'lucide-react'
+import { flushSync } from 'react-dom'
 import {
   initBridge, listPapers, loadPaper, savePaper, createPaper, deletePaper,
-  generateCards, checkAnkiEditConflicts, getDecks, createFolder, getFolders, movePaperToFolder,
+  generateCards, reviewChanges, checkAnkiEditConflicts, getDecks, createFolder, getFolders, movePaperToFolder,
   deleteFolder, renameFolder, moveFolder,
   pickImage, pasteImage, exportPdf, exportMarkdown, importMarkdown, getSettings, saveSettings as saveSettingsBridge,
   getMediaDir, getTextReplacements, convertEmphasisToTags, openInBrowser, moveCardsToDeck, saveSourceLink, loadSourceLink, openUrl,
   getNoteStats, unsuspendNote, setWebBrowser, getWebBrowser, sharePaper, shareFolder,
 } from './bridge'
 import { buildOutline } from './outline'
+import { moveSection, dropSection, deleteSection, sectionMoves, headingWords, renameHeading } from './sectionMoves'
 import { listLines, weakCardCount } from './listCards'
 import { buildCardRefIndex, resolveNoteIdFromIndex } from './crossLink'
 import Sidebar from './components/Sidebar'
@@ -21,6 +24,7 @@ import { resolveApTarget, parseApTarget, ensureApBlockId, findHeaderRenames, ret
 import { renderPrintHtml } from './printDocument'
 import { buildReplacementMap } from './blockFormat'
 import LinkPicker from './components/LinkPicker'
+import CommandPalette from './components/CommandPalette'
 import LinksPanel from './components/LinksPanel'
 import GraphView from './components/GraphView'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -29,13 +33,16 @@ import Settings from './components/Settings'
 import GuideWindow from './components/GuideWindow'
 import TagShortcutsDialog from './components/TagShortcutsDialog'
 import GenerateConflictModal from './components/GenerateConflictModal'
+import ChangeReview from './components/ChangeReview'
 import { TimerDonePopup } from './components/ToolbarTimer'
+import CardPreview from './components/CardPreview'
 import { timer } from './timerStore'
 import FolderGenerateDialog from './components/FolderGenerateDialog'
 import TableDialog from './components/TableDialog'
 import SourcesPanel from './components/SourcesPanel'
 import { sourceKey } from './sourceKeys'
 import ChapterStrip from './components/ChapterStrip'
+import HeadingPath from './components/HeadingPath'
 import FolderSourceDialog from './components/FolderSourceDialog'
 import AskPanel from './components/AskPanel'
 import FeynmanPanel from './components/FeynmanPanel'
@@ -45,6 +52,8 @@ import {
   srcFoldersSummary, srcFolderAttachFile, srcFolderDetach,
 } from './aiBridge'
 import { getApBlockId } from './docLinks'
+import { createHistory } from './history'
+import FindBar from './components/FindBar'
 import useDrafts from './useDrafts'
 
 // Sidebar sizing. SNAP is the width below which a drag stops resizing and
@@ -157,6 +166,7 @@ export default function App() {
   const [selectedFolder, setSelectedFolder] = useState(null)
   const [mediaDir, setMediaDir] = useState('')
   const [generateConflict, setGenerateConflict] = useState(null)
+  const [changeReview, setChangeReview] = useState(null) // {paperId, policy, review}
   const [tableDialog, setTableDialog] = useState(null)
   const [showSourcePanel, setShowSourcePanel] = useState(false)
   const [sourcePanelWidth, setSourcePanelWidth] = useState(360)
@@ -202,11 +212,15 @@ export default function App() {
   const papersRef = useRef(papers)
   papersRef.current = papers
 
-  // Undo/Redo history
-  const historyRef = useRef([])
-  const historyIndexRef = useRef(-1)
+  // Undo / redo steps, kept per paper while the window is open (history.js).
+  const [history] = useState(createHistory)
   const historyTimerRef = useRef(null)
-  const isUndoRedoRef = useRef(false)
+  // Records the open paper's text now instead of after the typing pause. An
+  // editor passes the text itself right after an edit that isn't drawn yet.
+  const handleHistoryCheckpoint = useCallback((text, carets) => {
+    clearTimeout(historyTimerRef.current)
+    if (paperRef.current) history.push(text ?? paperRef.current.content, carets)
+  }, [history])
 
   // ─── Initialize ──────────────────────────────────
   useEffect(() => {
@@ -225,7 +239,7 @@ export default function App() {
       setSidebarCollapsed(!!s.sidebar_collapsed)
       // Apply theme and color scheme
       document.documentElement.dataset.theme = s.editor_theme || 'dark'
-      document.documentElement.dataset.scheme = s.color_scheme || 'carolina'
+      document.documentElement.dataset.scheme = s.color_scheme || 'mono'
       const md = await getMediaDir()
       setMediaDir(md.base_url || '')
     })
@@ -297,8 +311,8 @@ export default function App() {
         result = { ...current, content }
         setPaper((prev) => (prev && prev.id === pid ? { ...prev, content } : prev))
         linkBaselineRef.current = { id: pid, content }
-        historyRef.current = [content]
-        historyIndexRef.current = 0
+        clearTimeout(historyTimerRef.current)
+        history.reset(pid, content)
       } else {
         const p = papersRef.current.find((x) => x.id === pid)
         if (p) await savePaper({ ...p, content })
@@ -307,7 +321,7 @@ export default function App() {
     await refreshPapers()
     showToast('Links updated', 'success')
     return result
-  }, [refreshPapers])
+  }, [refreshPapers, history])
 
   // ─── Back / forward ──────────────────────────────
   const syncNav = useCallback(() => {
@@ -354,10 +368,10 @@ export default function App() {
       setActivePaperId(id)
       markSaved(loaded)
       linkBaselineRef.current = { id, content: loaded.content }
-      historyRef.current = [loaded.content]
-      historyIndexRef.current = 0
+      handleHistoryCheckpoint()
+      history.open(id, loaded.content)
     }
-  }, [addTab, reconcileBacklinks, persistPaper, markSaved, pushNav])
+  }, [addTab, reconcileBacklinks, persistPaper, markSaved, pushNav, history, handleHistoryCheckpoint])
 
   const goHistory = useCallback(async (step) => {
     const nav = navRef.current
@@ -390,12 +404,14 @@ export default function App() {
     await refreshPapers()
     addTab(newPaper.id, current?.id)
     pushNav(newPaper.id)
+    handleHistoryCheckpoint()
+    history.open(newPaper.id, newPaper.content)
     setPaper(newPaper)
     setActivePaperId(newPaper.id)
     markSaved(newPaper)
     linkBaselineRef.current = { id: newPaper.id, content: newPaper.content }
     showToast('Paper created', 'success')
-  }, [refreshPapers, addTab, persistPaper, reconcileBacklinks, pushNav, markSaved])
+  }, [refreshPapers, addTab, persistPaper, reconcileBacklinks, pushNav, markSaved, history, handleHistoryCheckpoint])
 
   // Removes a tab from the strip and returns the tab that should take its
   // place when it was the active one (the right-hand neighbor, else the
@@ -412,6 +428,7 @@ export default function App() {
 
   const handleDeletePaper = useCallback(async (id) => {
     await deletePaper(id)
+    history.forget(id)
     const neighbor = removeTab(id)
     const nav = navRef.current
     nav.stack = nav.stack.filter((e) => e.paperId !== id)
@@ -425,7 +442,7 @@ export default function App() {
     }
     await refreshPapers()
     showToast('Paper deleted', 'success')
-  }, [activePaperId, refreshPapers, removeTab, handleSelectPaper, syncNav])
+  }, [activePaperId, refreshPapers, removeTab, handleSelectPaper, syncNav, history])
 
   const handleCreateFolder = useCallback(async (name, parentPath = '') => {
     await createFolder(name, parentPath)
@@ -440,27 +457,11 @@ export default function App() {
   }, [paper, refreshPapers])
 
   // ─── Content Changes + Undo History ─────────────
-  const pushHistory = useCallback((content) => {
-    if (isUndoRedoRef.current) return
-    const hist = historyRef.current
-    const idx = historyIndexRef.current
-    historyRef.current = hist.slice(0, idx + 1)
-    historyRef.current.push(content)
-    if (historyRef.current.length > 100) historyRef.current.shift()
-    historyIndexRef.current = historyRef.current.length - 1
-  }, [])
-
-  // Called by an editor just before it swaps a text-replacement shortcut for
-  // its phrase, so the first Ctrl+Z brings the typed shortcut back -- the way
-  // macOS undoes a replacement. Records the current text right away instead of
-  // waiting for the 400ms typing debounce, which would otherwise fold the
-  // shortcut and its replacement into a single undo step.
-  const handleHistoryCheckpoint = useCallback(() => {
-    const current = paperRef.current?.content
-    if (current == null) return
-    clearTimeout(historyTimerRef.current)
-    if (historyRef.current[historyIndexRef.current] !== current) pushHistory(current)
-  }, [pushHistory])
+  // Editors call handleHistoryCheckpoint (above) just before an edit that
+  // should be an undo step of its own: moving or deleting lines, or swapping a
+  // text-replacement shortcut for its phrase, where the first Ctrl+Z brings
+  // the typed shortcut back, the way macOS does. The 400ms typing pause would
+  // otherwise fold it into the typing before it.
 
   // ─── macOS Text Replacements ─────────────────────
   // On by default on a Mac (Settings can turn it off). Re-read whenever the
@@ -496,28 +497,21 @@ export default function App() {
     if (!paperRef.current) return
     setPaper(prev => ({ ...prev, content: newContent, modified_at: Date.now() / 1000 }))
     clearTimeout(historyTimerRef.current)
-    historyTimerRef.current = setTimeout(() => pushHistory(newContent), 400)
-  }, [pushHistory])
+    historyTimerRef.current = setTimeout(() => history.push(newContent), 400)
+  }, [history])
 
-  const handleUndo = useCallback(() => {
-    const idx = historyIndexRef.current
-    if (idx <= 0) return
-    isUndoRedoRef.current = true
-    historyIndexRef.current = idx - 1
-    const content = historyRef.current[historyIndexRef.current]
-    setPaper(prev => prev ? { ...prev, content, modified_at: Date.now() / 1000 } : prev)
-    setTimeout(() => { isUndoRedoRef.current = false }, 50)
-  }, [])
-
-  const handleRedo = useCallback(() => {
-    const idx = historyIndexRef.current
-    if (idx >= historyRef.current.length - 1) return
-    isUndoRedoRef.current = true
-    historyIndexRef.current = idx + 1
-    const content = historyRef.current[historyIndexRef.current]
-    setPaper(prev => prev ? { ...prev, content, modified_at: Date.now() / 1000 } : prev)
-    setTimeout(() => { isUndoRedoRef.current = false }, 50)
-  }, [])
+  const stepHistory = useCallback((dir) => {
+    handleHistoryCheckpoint()
+    const to = history.step(dir)
+    if (!to || !paperRef.current) return
+    const next = { ...paperRef.current, content: to.content, modified_at: Date.now() / 1000 }
+    paperRef.current = next
+    setPaper(next)
+    const ed = viewModeRef.current === 'source' ? editorRef.current : blockEditorRef.current
+    ed?.restoreCaret?.(to.caret, to.content)
+  }, [history, handleHistoryCheckpoint])
+  const handleUndo = useCallback(() => stepHistory(-1), [stepHistory])
+  const handleRedo = useCallback(() => stepHistory(1), [stepHistory])
 
   // Rename from a tab's right-click menu. Links point at paper ids, not
   // titles, so nothing else needs rewriting. The open paper is saved right
@@ -551,10 +545,11 @@ export default function App() {
     if (result.ok) {
       setPaper(prev => ({ ...prev, deck_name: deckName }))
       showToast(`Moved cards to ${deckName}`, 'success')
+      refreshDecks()
     } else {
       showToast(`Error moving cards: ${result.error}`, 'error')
     }
-  }, [paper])
+  }, [paper, refreshDecks])
 
   // ─── Save ────────────────────────────────────────
   // Saves whatever is currently open. While this runs, isBusy is true, which
@@ -628,6 +623,7 @@ export default function App() {
   // that target has a stable anchor, then let BlockEditor write the link.
   const [linkRequest, setLinkRequest] = useState(null)
   const [showLinksPanel, setShowLinksPanel] = useState(false)
+  const [showCardPreview, setShowCardPreview] = useState(false)
   const [showAskPanel, setShowAskPanel] = useState(false)
   const [showFeynman, setShowFeynman] = useState(false)
   const [feynmanTopic, setFeynmanTopic] = useState(null) // heading line the Feynman panel is on
@@ -677,7 +673,7 @@ export default function App() {
     else await handleSelectPaper(paperId, { lineIndex: line })
     if (line >= 0) {
       setTimeout(() => {
-        if (viewModeRef.current === 'source') editorRef.current?.goToLine?.(line)
+        if (viewModeRef.current === 'source') editorRef.current?.goToLine?.(line, { align })
         else blockEditorRef.current?.revealBlock?.(line, { expandAll, align })
       }, alreadyOpen ? 30 : 320)
     }
@@ -687,11 +683,7 @@ export default function App() {
     if (req?.phrase) setLinkRequest(req)
   }, [])
 
-  const handlePickLinkTarget = useCallback(async (pick) => {
-    const req = linkRequest
-    setLinkRequest(null)
-    if (!req || !pick) return
-
+  const linkTo = useCallback(async (req, pick) => {
     const openId = paperRef.current?.id
     const sameDocument = pick.paperId === openId
 
@@ -717,13 +709,21 @@ export default function App() {
       index: req.index,
       selStart: req.selStart,
       selEnd: req.selEnd,
+      phrase: req.typed && req.phrase,
+      typed: req.typed,
       targetPaperId: pick.paperId,
       targetBlockId,
       targetLineIndex: (!pick.isDocument && sameDocument) ? pick.lineIndex : null,
     })
-    if (written) showToast(`Linked to ${pick.label}`, 'success')
-    else showToast('Could not create the link', 'error')
-  }, [linkRequest, refreshPapers])
+    if (!written) showToast('Could not create the link', 'error')
+    else if (!req.typed) showToast(`Linked to ${pick.label}`, 'success')
+  }, [refreshPapers])
+
+  const handlePickLinkTarget = useCallback((pick) => {
+    const req = linkRequest
+    setLinkRequest(null)
+    if (req && pick) linkTo(req, pick)
+  }, [linkRequest, linkTo])
 
   // ─── Final save on window close ──────────────────
   // When you close the window, gui/webview.py asks this page — repeatedly —
@@ -830,11 +830,9 @@ export default function App() {
       return
     }
 
-    if (viewMode === 'source') {
-      if (editorRef.current) editorRef.current.applyFormat(action)
-    } else if (viewMode === 'blocks') {
-      if (blockEditorRef.current) blockEditorRef.current.applyFormat(action)
-    }
+    const editor = viewMode === 'source' ? editorRef.current : blockEditorRef.current
+    const problem = editor?.applyFormat(action)
+    if (typeof problem === 'string') showToast(problem, 'error')
   }, [viewMode, paper, handleContentChange, openTableDialog])
 
   // ─── Home ───────────────────────────────────────
@@ -978,8 +976,8 @@ export default function App() {
         setPaper(reloaded)
         markSaved(reloaded)
         linkBaselineRef.current = { id: reloaded.id, content: reloaded.content }
-        historyRef.current = [reloaded.content]
-        historyIndexRef.current = 0
+        clearTimeout(historyTimerRef.current)
+        history.reset(reloaded.id, reloaded.content)
       }
     }
     const failed = res.failures || []
@@ -990,14 +988,14 @@ export default function App() {
         : `Done: converted ${n(res.bold, 'bold span')} and ${n(res.italic, 'italic span')} in ${n(res.papers, 'paper')}.`) +
       `\n\nBackup of every paper before the change:\n${res.backup}`
     )
-  }, [persistPaper, reconcileBacklinks, setBusy, refreshPapers, markSaved])
+  }, [persistPaper, reconcileBacklinks, setBusy, refreshPapers, markSaved, history])
 
   const handleSaveSettings = useCallback(async (newSettings) => {
     const res = await saveSettingsBridge(newSettings)
     if (res?.error) { showToast(`Settings not saved: ${res.error}`, 'error'); return }
     setSettings(newSettings)
     document.documentElement.dataset.theme = newSettings.editor_theme || 'dark'
-    document.documentElement.dataset.scheme = newSettings.color_scheme || 'carolina'
+    document.documentElement.dataset.scheme = newSettings.color_scheme || 'mono'
     if (res?.card_style_error) showToast(`Settings saved, but the card style could not be applied: ${res.card_style_error}`, 'error')
     else if (res?.card_style_applied) showToast('Settings saved — card colors and style applied to all your cards', 'success')
     else showToast('Settings saved', 'success')
@@ -1174,6 +1172,8 @@ export default function App() {
       }
       const reloaded = await loadPaper(paper.id)
       if (reloaded) {
+        handleHistoryCheckpoint()
+        history.rebase(reloaded.content)
         setPaper(reloaded)
         markSaved(reloaded)
         linkBaselineRef.current = { id: reloaded.id, content: reloaded.content }
@@ -1206,7 +1206,7 @@ export default function App() {
     } finally {
       setBusy(false)
     }
-  }, [refreshPapers, setBusy, persistPaper, reconcileBacklinks, markSaved])
+  }, [refreshPapers, setBusy, persistPaper, reconcileBacklinks, markSaved, history, handleHistoryCheckpoint])
 
   // ─── Weak spots and the outline ─────────────────
   // Review stats for the open paper's notes, straight from Anki (read-only).
@@ -1283,6 +1283,36 @@ export default function App() {
     if (!paper || isBusyRef.current) return
     
     const mode = settings.anki_edit_conflict || 'ask'
+    // Show what would change first (core/change_review.py), unless there is
+    // nothing to show or Settings asks for it only when cards would go.
+    const when = settings.review_before_adding || 'always'
+    if (when !== 'never') {
+      setBusy(true, 'generating')
+      try {
+        const saved = await persistPaper(paper)
+        if (saved?.error) {
+          showToast(`Save failed, so no cards were added: ${saved.error}`, 'error')
+          return
+        }
+        const review = await reviewChanges(paper.id)
+        if (review.error) {
+          showToast(`Could not review the changes, so no cards were added: ${review.error}`, 'error')
+          return
+        }
+        const removes = review.removed.length > 0 || review.updated.some((u) => u.cards_removed)
+        const conflicts = review.updated.some((u) => u.conflict)
+        const any = removes || review.created.length > 0 || review.updated.length > 0
+        if ((when === 'always' ? any : removes) && !(mode === 'abort' && conflicts)) {
+          setChangeReview({ paperId: paper.id, policy: mode, review })
+          return
+        }
+      } catch (e) {
+        showToast(`Could not review the changes, so no cards were added: ${e?.message || e}`, 'error')
+        return
+      } finally {
+        setBusy(false)
+      }
+    }
     if (mode === 'ask') {
       setBusy(true, 'generating')
       let hasConflict = false
@@ -1309,7 +1339,7 @@ export default function App() {
     
     // If not 'ask', run policy directly (it has its own lock)
     await runGenerateWithPolicy(mode)
-  }, [settings.anki_edit_conflict, runGenerateWithPolicy, setBusy, persistPaper])
+  }, [settings.anki_edit_conflict, settings.review_before_adding, runGenerateWithPolicy, setBusy, persistPaper])
 
   // ─── Generate a whole folder ─────────────────────
   // Right-click a folder → "Add all cards in folder to Anki". Runs the same
@@ -1376,6 +1406,8 @@ export default function App() {
       if (open && list.some((p) => p.id === open.id)) {
         const reloaded = await loadPaper(open.id)
         if (reloaded) {
+          handleHistoryCheckpoint()
+          history.rebase(reloaded.content)
           setPaper(reloaded)
           markSaved(reloaded)
           linkBaselineRef.current = { id: reloaded.id, content: reloaded.content }
@@ -1385,7 +1417,7 @@ export default function App() {
       setBusy(false)
     }
     setFolderGen({ phase: 'done', folder, total: list.length, ...totals, failures })
-  }, [setBusy, refreshPapers, markSaved])
+  }, [setBusy, refreshPapers, markSaved, history, handleHistoryCheckpoint])
 
   const handleConfirmFolderGenerate = useCallback(async () => {
     if (!folderGen || folderGen.phase !== 'confirm') return
@@ -1446,7 +1478,7 @@ export default function App() {
   }, [paper, paperSources, legacySource])
   const chapterEntry = useMemo(() => sourcesList.find((s) => s.chapter) || null, [sourcesList])
   // The chapter bar: everywhere when Settings → Chapter bar is on; otherwise
-  // only on papers whose toolbar book button turned it on.
+  // only on papers where the toolbar's ⋯ menu turned it on.
   const chapterBarGlobal = settings?.show_chapter_bar === true
   const showChapterBar = !!chapterEntry && (chapterBarGlobal || paper?.show_chapter_bar === true)
   const toggleChapterBar = useCallback(async () => {
@@ -1713,9 +1745,179 @@ export default function App() {
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
+  // ─── Find and replace ────────────────────────────
+  // null when closed, else whether the replace row shows.
+  const [findOpen, setFindOpen] = useState(null)
+  const findBarRef = useRef(null)
+  const [findStart, setFindStart] = useState({ line: 0, column: 0 })
+  const editorAreaRef = useRef(null)
+  const jumpToHeading = useCallback((lineIndex) => {
+    const id = paperRef.current?.id
+    if (!id) return
+    setVisibleLine(lineIndex) // short papers may not scroll, so mark it now
+    handleGoToLine(id, lineIndex, { align: 'start' })
+  }, [handleGoToLine])
+  const getEditor = useCallback(() => (viewModeRef.current === 'source' ? editorRef.current : blockEditorRef.current), [])
+  const openFind = useCallback((replace) => {
+    if (!paperRef.current) return
+    // Text selected on the page is what to look for -- not in a side panel's
+    // box, nor in the bar's own when it is already open.
+    const el = document.activeElement
+    const elsewhere = /^(INPUT|TEXTAREA)$/.test(el?.tagName || '') && !editorAreaRef.current?.contains(el)
+    const text = elsewhere ? '' : getEditor()?.getSelectedText?.() || String(window.getSelection() || '')
+    const selected = /\n/.test(text.trim()) ? '' : text.trim()
+    // Search from the cursor, else from the top of what is on screen.
+    const caret = getEditor()?.getCaret?.() || { line: visibleLineRef.current || 0, column: 0 }
+    flushSync(() => { setFindStart(caret); setFindOpen((open) => replace || !!open) })
+    findBarRef.current?.open(selected, replace)
+  }, [getEditor])
+  const showWholePaper = useCallback(() => setWeakOnly(false), [])
+  const closeFind = useCallback(() => setFindOpen(null), [])
+  const handleFindEdit = useCallback((text, before, after) => {
+    handleHistoryCheckpoint()
+    handleContentChange(text)
+    handleHistoryCheckpoint(text, { before, after })
+  }, [handleHistoryCheckpoint, handleContentChange])
+
+  // ─── Outline actions (sectionMoves.js) ───────────
+  // Each is one undo step. Returns the heading's new line, or null.
+  const handleOutlineAction = useCallback((action, index, value) => {
+    if (!paperRef.current) return null
+    if (isBusyRef.current) { showToast('Wait for saving to finish', 'error'); return null }
+    const lines = paperRef.current.content.split('\n')
+    let res
+    if (action === 'rename') {
+      const line = renameHeading(lines[index], value)
+      if (line !== lines[index]) res = { lines: lines.map((l, i) => (i === index ? line : l)), index }
+    } else if (action === 'delete') res = deleteSection(lines, index)
+    else if (action === 'drop') res = dropSection(lines, index, value.target, value.where)
+    else res = moveSection(lines, index, action)
+    if (res?.error) { showToast('A heading in this section would go below H6', 'error'); return null }
+    if (!res) return null
+
+    showWholePaper()
+    const line = res.index ?? Math.min(index, res.lines.length - 1)
+    handleFindEdit(res.lines.join('\n'), { line: index, column: 0 }, { line, column: 0 })
+    if (action === 'delete') {
+      showToast(`Deleted “${headingWords(lines[index])}” (${res.count} line${res.count === 1 ? '' : 's'}). Ctrl+Z brings it back.`, 'success')
+      return null
+    }
+    if (res.buried) showToast(`${res.buried} heading${res.buried === 1 ? ' is' : 's are'} now below H3, so the Outline and cards don’t show ${res.buried === 1 ? 'it' : 'them'}`, 'success')
+    setTimeout(() => getEditor()?.showLine?.(line), 30)
+    return line
+  }, [handleFindEdit, showWholePaper, getEditor])
+  const outlineActions = useMemo(() => ({
+    onAction: handleOutlineAction,
+    movesFor: (index) => sectionMoves((paperRef.current?.content || '').split('\n'), index),
+    wordsOf: (index) => headingWords((paperRef.current?.content || '').split('\n')[index] ?? ''),
+  }), [handleOutlineAction])
+
+  // ─── Focus mode ──────────────────────────────────
+  // Only the page. The rest is hidden, not closed, so leaving brings the
+  // sidebar, the panels and a running recording or answer back as they were.
+  const [focusMode, setFocusMode] = useState(false)
+  const focusModeRef = useRef(false)
+  const focusAnchorRef = useRef(null)
+  const pageLines = () => {
+    const area = editorAreaRef.current
+    const box = area?.querySelector('.block-editor, textarea.source-editor')
+    return { box, lines: [...(area?.querySelectorAll('[data-line]:not(.block-row-hidden)') || [])] }
+  }
+  const changeFocus = useCallback((on) => {
+    if (on === focusModeRef.current || (on && !paperRef.current)) return
+    // The text wraps differently, so hold a line where it is: the one being
+    // written, if it is on screen, else the one at the top.
+    const { box, lines } = pageLines()
+    const view = box?.getBoundingClientRect()
+    const seen = box?.scrollTop > 0 ? lines.filter((el) => {
+      const r = el.getBoundingClientRect()
+      return r.bottom > view.top && r.top < view.bottom
+    }) : []
+    const line = seen.find((el) => el.contains(document.activeElement)) || seen[0]
+    focusAnchorRef.current = line ? { n: line.dataset.line, y: line.getBoundingClientRect().top - view.top } : null
+    // The browser would hold one too, on top of this.
+    if (box) box.style.overflowAnchor = 'none'
+    focusModeRef.current = on
+    setFocusMode(on)
+  }, [])
+  useLayoutEffect(() => {
+    const anchor = focusAnchorRef.current
+    focusAnchorRef.current = null
+    const { box, lines } = pageLines()
+    const line = anchor && lines.find((el) => el.dataset.line === anchor.n)
+    if (line) box.scrollTop += line.getBoundingClientRect().top - box.getBoundingClientRect().top - anchor.y
+    const done = setTimeout(() => { if (box) box.style.overflowAnchor = '' }, 200)
+    return () => clearTimeout(done)
+  }, [focusMode])
+  // Opening a panel, or going home, leaves it.
+  useEffect(() => { changeFocus(false) }, [showLinksPanel, showCardPreview, showAskPanel, showSourcePanel, showFeynman, askSeed, sourceJump, changeFocus])
+  useEffect(() => { if (!paper) changeFocus(false) }, [paper, changeFocus])
+  /** Show or hide a panel; one that focus mode was hiding is shown. */
+  const togglePanel = useCallback((setShown) => {
+    const hidden = focusModeRef.current
+    changeFocus(false)
+    setShown((v) => hidden || !v)
+  }, [changeFocus])
+  const toggleSidebarOrFocus = useCallback(() => {
+    if (!focusModeRef.current) { toggleSidebar(); return }
+    changeFocus(false)
+    if (sidebarCollapsed) toggleSidebar()
+  }, [changeFocus, toggleSidebar, sidebarCollapsed])
+  // Esc leaves it, unless there is something else for Esc to close.
+  useEffect(() => {
+    if (!focusMode) return
+    let free = false
+    const before = (e) => {
+      if (e.key === 'Escape') free = !e.isComposing && !document.querySelector('.modal-overlay, .link-picker-backdrop, .graph-backdrop, .context-backdrop, .block-context-menu, .slash-menu, .block-row-selected')
+    }
+    const after = (e) => {
+      if (e.key !== 'Escape' || !free || e.defaultPrevented) return
+      e.preventDefault()
+      changeFocus(false)
+    }
+    window.addEventListener('keydown', before, true)
+    window.addEventListener('keydown', after)
+    return () => { window.removeEventListener('keydown', before, true); window.removeEventListener('keydown', after) }
+  }, [focusMode, changeFocus])
+
+  // ─── Card preview ────────────────────────────────
+  // It follows the line being written, and stays on it when the page loses
+  // the keyboard. Before any line is clicked, it shows the one at the top.
+  const [caretLine, setCaretLine] = useState(null)
+  useEffect(() => { setCaretLine(null) }, [paper?.id])
+  useEffect(() => {
+    if (!showCardPreview) return
+    let raf = 0
+    const read = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        if (!editorAreaRef.current?.contains(document.activeElement)) return
+        const caret = getEditor()?.getCaret?.()
+        if (caret) setCaretLine(caret.line)
+      })
+    }
+    read()
+    const events = ['selectionchange', 'keyup', 'mouseup', 'focusin']
+    events.forEach((name) => document.addEventListener(name, read))
+    return () => {
+      cancelAnimationFrame(raf)
+      events.forEach((name) => document.removeEventListener(name, read))
+    }
+  }, [showCardPreview, getEditor])
+
+  // ─── Command palette ─────────────────────────────
+  const [showPalette, setShowPalette] = useState(false)
+  const closePalette = useCallback(() => setShowPalette(false), [])
+
   // ─── Keyboard Shortcuts ──────────────────────────
   useEffect(() => {
     const handle = (e) => {
+      // Ctrl+K (or Cmd+K): the command palette, unless a dialog is open.
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        if (!document.querySelector('.modal-overlay, .link-picker-backdrop, .graph-backdrop, .sidebar-search-backdrop')) setShowPalette(true)
+        return
+      }
       // The lock completely ignores global keystrokes while busy
        if ((isBusyRef.current || Date.now() < keyboardLockUntilRef.current) && e.ctrlKey && (e.key === 's' || e.key === 'g')) {
         e.preventDefault()
@@ -1738,11 +1940,38 @@ export default function App() {
         }
       }
 
+      // Find: Ctrl+F (or Cmd+F), Ctrl+H with replace, F3 for the next match.
+      if (paperRef.current && !e.altKey && !document.querySelector('.modal-overlay')) {
+        const key = e.key.toLowerCase()
+        const find = (e.ctrlKey || e.metaKey) && !e.shiftKey && key === 'f'
+        const replace = e.ctrlKey && !e.metaKey && !e.shiftKey && key === 'h'
+        if (find || replace) { e.preventDefault(); openFind(replace); return }
+        if (e.key === 'F3') {
+          e.preventDefault()
+          if (findBarRef.current) findBarRef.current.go(e.shiftKey ? -1 : 1)
+          else openFind(false)
+          return
+        }
+      }
+
+      // Cloze, with the keys Anki's own editor uses: Ctrl+Shift+C for the next
+      // number, with Alt for the last one again. Alt changes e.key on some
+      // keyboards, so then the physical key counts.
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey
+          && (/^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === 'c' : e.code === 'KeyC')
+          && editorAreaRef.current?.contains(document.activeElement) && !document.querySelector('.modal-overlay')) {
+        e.preventDefault()
+        handleFormat(e.altKey ? 'sameCloze' : 'multiCloze')
+        return
+      }
+
       if (e.ctrlKey && e.key === 's') { e.preventDefault(); handleSave() }
       else if (e.ctrlKey && e.key === 'g') { e.preventDefault(); handleGenerate() }
+      else if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && !document.querySelector('.modal-overlay')) { e.preventDefault(); changeFocus(!focusModeRef.current) }
+      else if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && paperRef.current && !document.querySelector('.modal-overlay')) { e.preventDefault(); togglePanel(setShowCardPreview) }
       else if (e.ctrlKey && e.shiftKey && (e.key === 'E' || e.key === 'e')) { e.preventDefault(); setViewMode(v => v === 'blocks' ? 'source' : 'blocks') }
       else if (e.ctrlKey && e.shiftKey && (e.key === 'D' || e.key === 'd') && aiOnRef.current) { e.preventDefault(); handleDraftFromEditor() }
-      else if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a') && aiOnRef.current) { e.preventDefault(); setShowAskPanel((v) => !v) }
+      else if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a') && aiOnRef.current) { e.preventDefault(); togglePanel(setShowAskPanel) }
       else if (e.ctrlKey && e.key === 'b') { e.preventDefault(); handleFormat('bold') }
       else if (e.ctrlKey && e.key === 'i') { e.preventDefault(); handleFormat('italic') }
       // Underline: <u>, toggled like subscript. Control on macOS too, like Ctrl+B / Ctrl+I.
@@ -1751,7 +1980,7 @@ export default function App() {
       else if (e.ctrlKey && !e.shiftKey && e.key === 'z') { e.preventDefault(); handleUndo() }
       else if (e.ctrlKey && e.shiftKey && e.key === 'Z') { e.preventDefault(); handleRedo() }
       else if (e.ctrlKey && e.key === 'y') { e.preventDefault(); handleRedo() }
-      else if (e.ctrlKey && e.key === '\\') { e.preventDefault(); toggleSidebar() }
+      else if (e.ctrlKey && e.key === '\\') { e.preventDefault(); toggleSidebarOrFocus() }
       else if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1) }
       else if (e.ctrlKey && e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goHistory(-1) }
       else if (e.ctrlKey && e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goHistory(1) }
@@ -1767,7 +1996,7 @@ export default function App() {
       window.removeEventListener('keydown', handle)
       window.removeEventListener('mouseup', onMouse)
     }
-  }, [handleSave, handleGenerate, handleFormat, handleUndo, handleRedo, toggleSidebar, cycleTab, goHistory, handleDraftFromEditor])
+  }, [handleSave, handleGenerate, handleFormat, handleUndo, handleRedo, toggleSidebarOrFocus, changeFocus, togglePanel, cycleTab, goHistory, handleDraftFromEditor, openFind])
 
   // ─── External API ───────────────────────────────
   useEffect(() => {
@@ -1810,13 +2039,58 @@ export default function App() {
   // Settings → AI → Feynman panel puts the F in the toolbar (off by default).
   const feynmanOn = aiOn && settings?.feynman_enabled === true
   const feynmanOpen = feynmanOn && showFeynman
+
+  // What the command palette offers right now. `words` are other names for an
+  // action; `deep` ones show only once something is typed.
+  const paletteCommands = () => {
+    const show = (on) => (on && !focusMode ? 'Hide' : 'Show')
+    const inEditor = viewMode !== 'source'
+    const forPaper = !paper ? [] : [
+      { id: 'generate', label: 'Add cards to Anki', words: 'generate sync create flashcards', keys: 'Ctrl+G', run: handleGenerate },
+      { id: 'save', label: 'Save this paper', words: 'write', keys: 'Ctrl+S', run: handleSave },
+      { id: 'find', label: 'Find in this paper', words: 'search', keys: 'Ctrl+F', run: () => openFind(false) },
+      { id: 'replace', label: 'Find and replace', words: 'substitute change', keys: 'Ctrl+H', run: () => openFind(true) },
+      { id: 'view', label: inEditor ? 'Switch to Source view' : 'Switch to Editor view', words: 'markdown raw toggle mode', keys: 'Ctrl+Shift+E', run: () => setViewMode(inEditor ? 'source' : 'blocks') },
+      { id: 'focus', label: focusMode ? 'Leave focus mode' : 'Focus mode', words: 'zen distraction free writing full page hide', keys: 'Ctrl+Shift+F', run: () => changeFocus(!focusMode) },
+      inEditor && { id: 'unfold', label: 'Unfold every section', words: 'expand open all', keys: 'Ctrl+Shift+↓', run: () => blockEditorRef.current?.unfoldAll() },
+      inEditor && { id: 'fold', label: 'Fold every section', words: 'collapse close all', keys: 'Ctrl+Shift+↑', run: () => blockEditorRef.current?.foldAll() },
+      aiOn && inEditor && { id: 'draft', label: 'Draft cards from this line', words: 'ai write generate selected', keys: 'Ctrl+Shift+D', run: handleDraftFromEditor },
+      aiOn && { id: 'ask', label: `${show(showAskPanel)} Ask`, words: 'ai chat question panel', keys: 'Ctrl+Shift+A', run: () => togglePanel(setShowAskPanel) },
+      feynmanOn && { id: 'feynman', label: `${show(feynmanOpen)} Feynman panel`, words: 'ai explain out loud', run: () => togglePanel(setShowFeynman) },
+      { id: 'sources', label: `${show(showSourcePanel)} sources`, words: 'pdf attach file web panel book', run: () => togglePanel(setShowSourcePanel) },
+      { id: 'preview', label: `${show(showCardPreview)} card preview`, words: 'question answer look anki see', keys: 'Ctrl+Shift+K', run: () => togglePanel(setShowCardPreview) },
+      { id: 'links', label: `${show(showLinksPanel)} links`, words: 'backlinks panel', run: () => togglePanel(setShowLinksPanel) },
+      weakMarkersOn && weakCount > 0 && { id: 'weak', label: weakOnly ? 'Show the whole paper' : 'Show weak spots only', words: 'lapses leeches filter', run: () => setWeakOnly((v) => !v) },
+      { id: 'pdf', label: 'Export as PDF', words: 'print', run: handleExportPdf },
+      { id: 'markdown', label: 'Export as Markdown', words: 'md text', run: handleExportMarkdown },
+      { id: 'share', label: 'Share this paper', words: 'zip send pictures', run: handleSharePaper },
+      { id: 'close', label: 'Close this tab', words: 'paper', run: () => handleCloseTab(paper.id) },
+      { id: 'undo', label: 'Undo', keys: 'Ctrl+Z', deep: true, run: handleUndo },
+      { id: 'redo', label: 'Redo', keys: 'Ctrl+Y', deep: true, run: handleRedo },
+      ...decks.filter((d) => d !== paper.deck_name).map((d) => ({ id: `deck:${d}`, label: `Use deck: ${d}`, words: 'change set', deep: true, run: () => handleDeckChange(d) })),
+    ]
+    return [
+      ...forPaper,
+      { id: 'new', label: 'New paper', words: 'create add', run: () => handleCreatePaper('Untitled', paper?.folder_path || '') },
+      { id: 'import', label: 'Import Markdown or a shared paper', words: 'open file zip', run: handleImportMarkdown },
+      { id: 'graph', label: 'Open the link graph', words: 'map network', run: () => setShowGraph(true) },
+      { id: 'browser', label: `${showWebBrowser ? 'Hide' : 'Show'} web browser`, words: 'internet', run: toggleWebBrowser },
+      { id: 'sidebar', label: `${show(!sidebarCollapsed)} sidebar`, words: 'papers outline', keys: 'Ctrl+\\', run: toggleSidebarOrFocus },
+      paper && { id: 'home', label: 'Go to the home page', words: 'welcome start heatmap', run: handleGoHome },
+      navState.canBack && { id: 'back', label: 'Back', words: 'previous paper', keys: 'Ctrl+Alt+←', deep: true, run: () => goHistory(-1) },
+      navState.canForward && { id: 'forward', label: 'Forward', words: 'next paper', keys: 'Ctrl+Alt+→', deep: true, run: () => goHistory(1) },
+      { id: 'settings', label: 'Settings', words: 'preferences options theme color', keys: 'Ctrl+,', run: () => setShowSettings(true) },
+      { id: 'guide', label: 'Guide', words: 'help shortcuts syntax manual', run: () => setShowGuide(true) },
+    ].filter(Boolean)
+  }
   const draftGroup = paper ? drafts.groupFor(paper.id) : null
   const saved = savedRef.current
   const paperDirty = !!paper && saved.id === paper.id &&
     (paper.content !== saved.content || paper.title !== saved.title)
 
   return (
-    <div className="app">
+    <div className={`app${focusMode ? ' focus-mode' : ''}`}>
+      <div className="focus-hides">
       <Sidebar
         papers={papers} folders={folders} activePaperId={activePaperId}
         onSelectPaper={handleSelectPaper} onCreatePaper={handleCreatePaper}
@@ -1844,11 +2118,8 @@ export default function App() {
         onFolderSource={handleFolderSource}
         onCreateWaitingChapter={handleCreateWaitingChapter}
         showWaiting={settings?.show_waiting_chapters === true}
-        onJumpToHeading={(lineIndex) => {
-          if (!paper) return
-          setVisibleLine(lineIndex) // short papers may not scroll, so mark it now
-          handleGoToLine(paper.id, lineIndex, { align: 'start' })
-        }}
+        onJumpToHeading={jumpToHeading}
+        outlineActions={outlineActions}
       />
 
       {!sidebarCollapsed && (
@@ -1861,8 +2132,16 @@ export default function App() {
           aria-orientation="vertical"
         />
       )}
+      </div>
 
       <div className="main-content">
+        {focusMode && (
+          <button type="button" className="focus-exit" title="Leave focus mode (Esc)"
+            onMouseDown={(e) => e.preventDefault()} onClick={() => changeFocus(false)}>
+            <Minimize2 size={13} />
+            <span>Exit focus</span>
+          </button>
+        )}
         <TabBar
           tabs={openTabs}
           papers={papers}
@@ -1878,9 +2157,11 @@ export default function App() {
             <EditorHeader
               canBack={navState.canBack} canForward={navState.canForward}
               onBack={() => goHistory(-1)} onForward={() => goHistory(1)}
-              deckName={paper.deck_name} decks={decks}
+              deckName={paper.deck_name} decks={decks} onDecksOpen={refreshDecks}
               viewMode={viewMode} showSourcePanel={showSourcePanel}
               showLinksPanel={showLinksPanel}
+              showCardPreview={showCardPreview}
+              onToggleCardPreview={() => setShowCardPreview((v) => !v)}
               onFormat={handleFormat}
               onDeckChange={handleDeckChange} onViewChange={setViewMode}
               onToggleSource={() => setShowSourcePanel((v) => !v)}
@@ -1890,6 +2171,9 @@ export default function App() {
               onShare={handleSharePaper}
               aiEnabled={aiOn}
               onDraftCards={handleDraftFromEditor}
+              onFocusMode={() => changeFocus(true)}
+              findOpen={findOpen !== null}
+              onToggleFind={() => (findOpen !== null ? closeFind() : openFind(false))}
               sourceCount={sourcesList.length}
               showAskPanel={showAskPanel}
               onToggleAsk={() => setShowAskPanel((v) => !v)}
@@ -1902,7 +2186,28 @@ export default function App() {
             />
 
             {showChapterBar && <ChapterStrip entry={chapterEntry} onGo={handleChapterStep} />}
-            <div className="editor-area">
+            {findOpen !== null && (
+              <FindBar
+                ref={findBarRef}
+                paperId={paper.id}
+                content={paper.content}
+                source={viewMode === 'source'}
+                area={editorAreaRef}
+                getEditor={getEditor}
+                start={findStart}
+                showReplace={findOpen}
+                onShowReplace={setFindOpen}
+                onEdit={handleFindEdit}
+                onBeforeShow={showWholePaper}
+                onNotify={showToast}
+                onClose={closeFind}
+                busy={isBusy}
+              />
+            )}
+            {settings?.show_heading_path !== false && (
+              <HeadingPath title={paper.title} content={paper.content} line={visibleLine} onGo={jumpToHeading} />
+            )}
+            <div className="editor-area" ref={editorAreaRef}>
               {viewMode === 'source' ? (
                 <SourceEditor
                   key={paper.id}
@@ -1914,6 +2219,7 @@ export default function App() {
                   onCardCountChange={handleCardCountChange}
                   settings={settings}
                   cardRefs={paper.card_refs}
+                  onVisibleLineChange={setVisibleLine}
                 />
               ) : (
                 <BlockEditor
@@ -1948,6 +2254,8 @@ export default function App() {
                   onDraftCancel={() => drafts.cancel(paper.id)}
                   onOpenAiSettings={openAiSettings}
                   feynmanTopic={feynmanOpen ? feynmanTopic : null}
+                  onInsertAction={handleFormat}
+                  onLinkTarget={linkTo}
                 />
               )}
             </div>
@@ -1976,6 +2284,17 @@ export default function App() {
           />
         )}
       </div>
+      <div className="focus-hides">
+      {showCardPreview && paper && (
+        <CardPreview
+          key={paper.id}
+          content={paper.content}
+          line={caretLine ?? visibleLine}
+          look={`${settings?.card_style} ${settings?.color_scheme}`}
+          mediaDir={mediaDir}
+          onClose={() => setShowCardPreview(false)}
+        />
+      )}
       {showLinksPanel && paper && (
         <LinksPanel
           papers={papers}
@@ -2041,6 +2360,7 @@ export default function App() {
           </div>
         </>
       )}
+      </div>
       {showGuide && (
         <GuideWindow topic={guideTopic} onTopicChange={setGuideTopic} onClose={() => setShowGuide(false)}
           onOpenSettings={() => { setShowGuide(false); setSettingsSection('files'); setShowSettings(true) }} />
@@ -2051,6 +2371,8 @@ export default function App() {
       )}
       {showSettings && <Settings settings={settings} onSave={handleSaveSettings} onClose={() => { setShowSettings(false); setSettingsSection(null) }}
         initialSection={settingsSection}
+        decks={decks}
+        onDecksOpen={refreshDecks}
         onConvertEmphasis={() => { setShowSettings(false); handleConvertEmphasis() }} />}
       <FolderGenerateDialog
         state={folderGen && folderGen.phase !== 'conflicts' ? folderGen : null}
@@ -2063,6 +2385,15 @@ export default function App() {
           onCancel={() => setFolderGen(null)}
           onKeepAnki={() => runFolderGenerate(folderGen.folder, 'preserve')}
           onUsePaper={() => runFolderGenerate(folderGen.folder, 'overwrite')}
+        />
+      )}
+      {changeReview && changeReview.paperId === paper?.id && (
+        <ChangeReview
+          review={changeReview.review}
+          policy={changeReview.policy}
+          onCancel={() => setChangeReview(null)}
+          onConfirm={(policy) => { setChangeReview(null); runGenerateWithPolicy(policy) }}
+          onGoTo={(line) => { setChangeReview(null); handleGoToLine(changeReview.paperId, line) }}
         />
       )}
       {generateConflict && (
@@ -2096,6 +2427,19 @@ export default function App() {
           mode={folderDialog.mode}
           onClose={() => setFolderDialog(null)}
           onDone={handleFolderDialogDone}
+        />
+      )}
+
+      {showPalette && (
+        <CommandPalette
+          commands={paletteCommands()}
+          // The open paper as it is now, unsaved headings included.
+          papers={paper ? papers.map((p) => (p.id === paper.id ? paper : p)) : papers}
+          recent={papers.filter((p) => p.id !== paper?.id).sort((a, b) => (b.modified_at || 0) - (a.modified_at || 0)).slice(0, 5).map((p) => p.id)}
+          openId={paper?.id}
+          onGo={(t) => handleGoToLine(t.paperId, t.lineIndex, { align: 'start' })}
+          onCreate={(title) => handleCreatePaper(title, paper?.folder_path || '')}
+          onClose={closePalette}
         />
       )}
 

@@ -1,62 +1,79 @@
 import React from 'react'
-import { Bold, Italic, Underline, Strikethrough, Subscript, Superscript, Code, Heading1, Heading2, Heading3, List, ListOrdered, Quote, Minus, Braces, ChevronsRight, ArrowLeftRight, Image, Sigma, Table2, Rows3, Columns3, Unlink } from 'lucide-react'
+import { Bold, Italic, Underline, Strikethrough, Subscript, Superscript, Code, Heading, Heading1, Heading2, Heading3, List, ListOrdered, Quote, Minus, Braces, ChevronsRight, ArrowLeftRight, Image, Plus, Sigma, Table2, Rows3, Columns3, Type } from 'lucide-react'
+import ToolbarMenu from './ToolbarMenu'
 
-const SUB_KEY = 'Ctrl+5'
-const SUP_KEY = 'Ctrl+6'
-
-const buttons = [
-  { action: 'bold', icon: Bold, title: 'Bold (Ctrl+B)' },
-  { action: 'italic', icon: Italic, title: 'Italic (Ctrl+I)' },
-  { action: 'underline', icon: Underline, title: 'Underline (Ctrl+U)' },
-  { action: 'strikethrough', icon: Strikethrough, title: 'Strikethrough' },
-  { action: 'subscript', icon: Subscript, title: `Subscript (${SUB_KEY})` },
-  { action: 'superscript', icon: Superscript, title: `Superscript (${SUP_KEY})` },
-  { action: 'inlineCode', icon: Code, title: 'Inline Code' },
-  { action: 'math', icon: Sigma, title: 'Inline Math ($...$)' },
+const MAIN_TEXT = [
+  { action: 'bold', icon: Bold, label: 'Bold', keys: 'Ctrl+B' },
+  { action: 'italic', icon: Italic, label: 'Italic', keys: 'Ctrl+I' },
+  { action: 'underline', icon: Underline, label: 'Underline', keys: 'Ctrl+U' },
+]
+const MORE_TEXT = [
+  { action: 'strikethrough', icon: Strikethrough, label: 'Strikethrough' },
+  { action: 'subscript', icon: Subscript, label: 'Subscript', keys: 'Ctrl+5' },
+  { action: 'superscript', icon: Superscript, label: 'Superscript', keys: 'Ctrl+6' },
+  { action: 'inlineCode', icon: Code, label: 'Inline code' },
+  { action: 'math', icon: Sigma, label: 'Inline math', keys: '$…$' },
+]
+const HEADINGS = [
+  { action: 'h1', icon: Heading1, label: 'Heading 1', keys: '#' },
+  { action: 'h2', icon: Heading2, label: 'Heading 2', keys: '##' },
+  { action: 'h3', icon: Heading3, label: 'Heading 3', keys: '###' },
+]
+const LISTS = [
+  { action: 'bullet', icon: List, label: 'Bullet list', keys: '-' },
+  { action: 'numbered', icon: ListOrdered, label: 'Numbered list', keys: '1.' },
+]
+const INSERTS = [
+  { action: 'insertImage', icon: Image, label: 'Image' },
+  { action: 'insertTable', icon: Table2, label: 'Table' },
+  { action: 'tableAddRow', icon: Rows3, label: 'Add a table row' },
+  { action: 'tableAddColumn', icon: Columns3, label: 'Add a table column' },
   'sep',
-  { action: 'h1', icon: Heading1, title: 'Heading 1' },
-  { action: 'h2', icon: Heading2, title: 'Heading 2' },
-  { action: 'h3', icon: Heading3, title: 'Heading 3' },
-  'sep',
-  { action: 'bullet', icon: List, title: 'Bullet List' },
-  { action: 'numbered', icon: ListOrdered, title: 'Numbered List' },
-  { action: 'blockquote', icon: Quote, title: 'Blockquote' },
-  { action: 'hr', icon: Minus, title: 'Divider' },
-  { action: 'codeBlock', icon: Braces, title: 'Code Block' },
-  'sep',
-  { action: 'basicCard', icon: ChevronsRight, title: 'Basic Card (>>)', className: 'accent-green' },
-  { action: 'reversibleCard', icon: ArrowLeftRight, title: 'Reversible Card (<>)', className: 'accent-blue' },
-  { action: 'cloze', label: '{{}}', title: 'Cloze Deletion', className: 'accent-pink' },
-  { action: 'multiCloze', label: 'c+', title: 'Add Next Cloze Number', className: 'accent-pink' },
-  { action: 'insertTable', icon: Table2, title: 'Insert Table' },
-  { action: 'tableAddRow', icon: Rows3, title: 'Table: Add Row' },
-  { action: 'tableAddColumn', icon: Columns3, title: 'Table: Add Column' },
-  'sep',
-  { action: 'insertImage', icon: Image, title: 'Insert Image' },
+  { action: 'blockquote', icon: Quote, label: 'Quote', keys: '>' },
+  { action: 'codeBlock', icon: Braces, label: 'Code block', keys: '```' },
+  { action: 'hr', icon: Minus, label: 'Divider', keys: '---' },
+]
+const CARDS = [
+  { action: 'basicCard', icon: ChevronsRight, title: 'Basic card (>>)', className: 'accent-green' },
+  { action: 'reversibleCard', icon: ArrowLeftRight, title: 'Reversible card (<>)', className: 'accent-blue' },
+  { action: 'cloze', text: '{{}}', title: 'Cloze deletion', className: 'accent-pink' },
+  { action: 'multiCloze', text: 'c+', title: 'Cloze with the next number (Ctrl+Shift+C)', className: 'accent-pink' },
 ]
 
-// Just the buttons, with no wrapper: EditorHeader lays them out inside the
-// single toolbar row under the tabs, between the deck picker and the view
-// controls.
-export default function FormattingButtons({ onFormat }) {
+/**
+ * The writing tools of the toolbar: text, headings, lists and inserts, then the
+ * ways to mark a card. `fold` 1 puts bold, italic and underline in the text menu,
+ * 2 also headings and lists under +.
+ */
+export default function FormattingButtons({ onFormat, fold = 0 }) {
+  const tight = fold >= 1
+  const menu = (items) => items.map((it) => (it === 'sep' ? it : { ...it, run: () => onFormat(it.action) }))
+  const button = ({ action, icon: Icon, text, title, className = '' }) => (
+    <button
+      key={action}
+      className={`fmt-btn ${className}`}
+      title={title}
+      aria-label={title}
+      type="button"
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => onFormat(action)}
+    >
+      {Icon ? <Icon size={16} /> : <span className="fmt-text">{text}</span>}
+    </button>
+  )
   return (
     <>
-      {buttons.map((btn, i) => {
-        if (btn === 'sep') return <div key={i} className="fmt-sep" />
-        const Icon = btn.icon
-        return (
-          <button
-            key={btn.action}
-            className={`fmt-btn ${btn.className || ''}`}
-            title={btn.title}
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => onFormat(btn.action)}
-          >
-            {Icon ? <Icon size={14} /> : <span style={{ fontSize: 11, fontWeight: 700 }}>{btn.label}</span>}
-          </button>
-        )
-      })}
+      <div className="tb-group">
+        {!tight && MAIN_TEXT.map((b) => button({ ...b, title: `${b.label} (${b.keys})` }))}
+        <ToolbarMenu icon={Type} title={tight ? 'Text style' : 'More text styles'} items={menu(tight ? [...MAIN_TEXT, 'sep', ...MORE_TEXT] : MORE_TEXT)} />
+      </div>
+      <div className="tb-group">
+        {fold < 2 && <ToolbarMenu icon={Heading} title="Headings" items={menu(HEADINGS)} />}
+        {fold < 2 && <ToolbarMenu icon={List} title="Lists" items={menu(LISTS)} />}
+        <ToolbarMenu icon={Plus} title={fold < 2 ? 'Insert an image, table, quote or code' : 'Headings, lists and inserts'}
+          items={menu(fold < 2 ? INSERTS : [...HEADINGS, 'sep', ...LISTS, 'sep', ...INSERTS])} />
+      </div>
+      <div className="tb-group tb-cards" role="group" aria-label="Mark a card">{CARDS.map(button)}</div>
     </>
   )
 }

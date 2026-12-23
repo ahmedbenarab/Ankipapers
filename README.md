@@ -41,6 +41,90 @@ Your papers are **plain markdown files on your own disk**, in folders that match
 
 ## What's new
 
+**Find a deck quickly.** The toolbar's deck list now shows subdecks under their decks, folded until you open them, with a search box on top. Type part of a name (`heart`, or `med heart` for Medicine › Heart), then press `Enter`. If the deck doesn't exist yet, the last row makes it. Settings → Cards → Default Deck uses the same list.
+
+**Review changes before they reach Anki.** **Add Cards to Anki** now opens a list of the cards it is about to add, change and remove: the old and new text of each change, and how many reviews each removed card has. Nothing in Anki changes until you confirm. Click a card to go to its line. Settings → Cards → Review Changes can limit it to removals or turn it off. See [Saving and generating](#saving-and-generating).
+
+**Papers open unfolded.** Every line shows when you open a paper, so no card is out of sight. `Ctrl+Shift+↑` folds it into an outline and `Ctrl+Shift+↓` opens it again.
+
+**Folded lines say so.** A line with others folded under it now shows what it hides, such as **2 cards folded**, and its arrow stays visible. Click either to open it.
+
+**Black, white and grey by default.** New installs now start in the Black & white color scheme instead of Carolina blue, and the window no longer shows a moment of blue while it opens. The other schemes are still in Settings → Color scheme.
+
+**One look for reading and editing.** In the Editor view, a line now keeps the page's font, size and place when you click it to edit. Code and tables still use the fixed-width font, so their columns line up.
+
+**Card preview.** Press `Ctrl+Shift+K` (`⌘⇧K` also works on a Mac), or pick **Card preview** from the panels on the toolbar, to see the card you're writing as Anki will show it, before you add it.
+- **It follows the line you're on** and updates as you type, with the question and the answer one above the other.
+- **Every card of the line is there.** Use the arrows for the other clozes, the other direction of a `<>` card, or the other items of a list. On a list item or a `&&` line you see the card it belongs to.
+- **It looks like the real thing:** your card style and colors, the headings above the line, pictures and math, in Anki's light or dark theme.
+- **No card on this line?** It says why, such as an unnumbered cloze with a colon in it.
+- It only looks: nothing is saved or added to Anki.
+
+**Focus mode.** Press `Ctrl+Shift+F` (`⌘⇧F` also works on a Mac), or the arrows button beside find on the toolbar, to hide everything but the page and set the text in a centered column.
+- **Leave it** with `Esc`, the same keys, or **Exit focus** in the corner. Your sidebar and panels come back as they were, and the line you were on stays in place.
+- **The keys still work:** save, add cards, find, `Ctrl+K`, the `/` menu and the toolbar over selected text. `Esc` closes any of those first.
+- **Opening a panel**, such as Ask with `Ctrl+Shift+A`, leaves focus mode and shows it. So does `Ctrl+\` for the sidebar.
+- The timer keeps running while it's hidden and still tells you when time is up.
+
+**A tidier toolbar.** Everything fits on one row, grouped by what it does.
+- **Left:** back and forward, then the paper's deck (now only as wide as its name) and the timer.
+- **Middle:** bold, italic and underline, with the other text styles under **T**; headings under **H**; lists; and **+** for images, tables, quotes, code blocks and dividers. Then the card marks and **Draft cards**.
+- **Right:** Editor / Source, find, focus mode, the panels, and **⋯** for import, export, sharing and the chapter bar.
+- **On a narrow window** it drops its labels, then folds tools into the menus, before it wraps or scrolls.
+
+**Outline actions.** Rearrange a paper from the sidebar's Outline. Each action takes the heading and everything under it, and its cards stay attached.
+- **Drag a heading** above, below or onto another. A line shows where it will land; onto a heading puts it inside that one. It takes the level of its new place.
+- **Right-click a heading**, or press its **⋯** button, to rename it, move its section up or down, raise or lower its level, or delete it.
+- **From the keyboard**, with a heading in the Outline selected: `Alt+↑` / `Alt+↓` move, `Alt+←` / `Alt+→` change the level, `F2` renames and `Delete` deletes.
+- **Raising a level** puts the section right after the one it was in, so the sections that followed it stay where they were.
+- **Renaming keeps** the heading's flag, tags and `[[NH]]`. If other papers link to it, saving asks whether to update them, as before.
+- Every action is one `Ctrl+Z`, and works in the Editor and Source view. Cards that change headings show the new ones after you next press **Add Cards to Anki**.
+
+**Heading path.** A thin line above the page shows where you are as you scroll, such as *Cardiology › Heart failure › Treatment*, in both the Editor and Source view.
+- **Click a heading** to go to it, or the paper's name to go to the top. **Back** and **Forward** step through the headings you've clicked.
+- It covers every level, H1 to H6 (the Outline lists H1 to H3). Papers without headings don't show it.
+- Hide it in Settings → Editor → **Heading Path**.
+- The Outline's highlight now follows Source view too, and clicking a heading there puts it at the top of the page.
+
+**Link by typing `[[`.** In the Editor, type `[[` and part of a name, then pick a paper or heading with `Enter` or the mouse.
+- **It writes a normal link**, the same as **Create link…**, so it keeps working after you rename or move things. The cursor stays after the link, ready to type on.
+- **Card tags still work:** type `[[tag]]` or `[[NH]]` to the end, or press `Esc` to close the list.
+- `[[Paper title]]` typed out in full is still a tag on a card line, not a link. Pick from the list to link.
+
+**Command palette.** Press `Ctrl+K` (or `⌘K` on a Mac) for one box that does everything.
+- **Run an action** by typing part of its name: add cards, export, share, fold every section, open a panel, change the deck, settings. Each one shows its shortcut if it has one.
+- **Go to any paper or heading** in your whole collection. Accents don't matter, so `resume` finds `Résumé`.
+- **Start a new paper:** type a name no paper has and choose **Create paper**. It goes in the open paper's folder.
+- Before you type, it lists your five most recently edited papers. Start with `>` to search the actions only.
+
+**Clozes from the keyboard.** Select the words to hide and press `Ctrl+Shift+C`, as in Anki's own editor (`⌘⇧C` also works on a Mac). It works in the Editor and Source views.
+- **`Ctrl+Shift+C`** uses the next number in the line, so each cloze gets its own card.
+- **`Ctrl+Alt+Shift+C`** uses the last number again, so both are hidden on one card.
+- **With nothing selected** it puts in an empty cloze with the cursor inside it. On text that is already a cloze, it takes the cloze off.
+- **The rest of the line is left alone:** bullets, heading marks and spaces stay outside the braces, and it won't put a cloze inside another. The `c+` toolbar button works the same way.
+
+**Formatting where you're looking.** Select text in the line you're editing and a small toolbar appears right over it: bold, italic, underline, strikethrough, subscript, superscript, code, math, cloze, numbered cloze and link.
+- **Buttons switch off as well as on:** a format that is already there is highlighted, and pressing it again takes it off. That now works for strikethrough, code, math and clozes too, here and on the main toolbar.
+- **It stays out of the way:** it goes when you type or press `Esc`, and doesn't appear in code blocks.
+
+**The `/` menu.** In the Editor, type `/` on an empty line to insert a card, heading, list, quote, table, code block, image or divider without knowing its syntax.
+- **Keep typing to narrow it**, such as `/table` or `/h2`. The arrow keys move, `Enter` or `Tab` inserts, `Esc` closes it, and the mouse works too.
+- **The part to fill in is already selected**, so just type. For a basic card, type the question, press `End`, then type the answer.
+- **Nothing it inserts is a card until you fill it in**, so a half-finished line never reaches Anki as "Question / Answer".
+
+**Find and replace.** Press `Ctrl+F` to search the open paper and `Ctrl+H` to replace, in the Editor or Source view, or click the magnifying glass on the toolbar.
+- **Every match is highlighted**, with a count. `Enter` goes to the next one and `Shift+Enter` to the previous; folded sections open as you reach them.
+- **Replace** one match at a time, or all of them at once. `Ctrl+Z` puts them all back in one step.
+- **Match case** and **whole words** are buttons in the search box. Text you have selected is searched for straight away.
+- **Your cards are safe:** the hidden card names, tags and flags, where links and pictures point, and cloze numbers are never matched, so replacing can't unlink a card.
+
+**Move lines around freely.**
+- **Drag to an exact spot:** a bar shows where the line will land. Drop on the top or bottom third of a line to go above or below it, or on its middle to go inside it. Before, a dropped line always went inside.
+- **`Alt+↑` / `Alt+↓`** moves the line you're editing, with everything under it.
+- **Several lines at once:** select them (`Ctrl`+click, `Shift`+click, or drag a box), then drag them together, or press `Tab` / `Shift+Tab`, `Alt+↑` / `Alt+↓` or `Delete`.
+- **Undo** puts the cursor back where the change was, and each paper keeps its own undo steps when you switch tabs, until you close the window.
+- Moved cards keep their review history.
+
 **Feynman: explain a topic out loud and see how much of it you covered.** Turn it on in Settings → AI → Feynman and an **F** joins the toolbar. Click it to open a panel beside your paper.
 - **Pick a topic:** any H1, H2 or H3, from a menu laid out like the Outline. It shows how many answers each section holds and your last score.
 - **Explain it:** press the microphone, talk, press it again. Choose your microphone under the button; a green bar shows it's hearing you.
@@ -82,7 +166,7 @@ Your papers are **plain markdown files on your own disk**, in folders that match
 - **Flags:** type `flag:red` at the end of a heading (any Anki flag: red, orange, green, blue, pink, turquoise or purple, or 1–7; `flag:none` takes it off) and Generate flags every card under it. A flag you clear in Anki stays cleared, and once every card under a heading has been cleared there, the heading loses its flag too. See [Flags on headings and lines](#flags-on-headings-and-lines).
 - Both stay out of sight: they never show on the page, on cards, in breadcrumbs, the outline or the PDF. Click into the heading to see or edit them.
 
-**`[[…]]` is a card tag only.** Typing `[[` no longer opens a paper picker, and `[[Paper title]]` no longer links to a paper; it stays plain text. `[[tag]]` and `[[NH]]` work as before. To link papers, use right-click → **Create link…**.
+**`[[…]]` is a card tag only.** `[[Paper title]]` no longer links to a paper. `[[tag]]` and `[[NH]]` work as before. To link papers, type `[[` and pick from the list, or use right-click → **Create link…**.
 
 **Flags and suspended cards at a glance.**
 - **The flag rule:** the line beside the line numbers turns the color of a heading's flag (a dark red, neon orange or neon green, and the rest of Anki's flags) from the heading down through everything under it. Blank lines inside the section keep the color, and a flagged subheading shows its own color within its stretch.
@@ -128,7 +212,7 @@ Your papers are **plain markdown files on your own disk**, in folders that match
 
 **Every color scheme has a Basic and a Solarized card style.** Pick a color scheme, then Basic or Solarized under Card style: Carolina, Crimson and Black & white each get their own Solarized palette (same monospace layout, the scheme's colors; Black & white draws a real underline), and Original purple keeps the classic Solarized.
 
-**Four color schemes.** Settings → Color scheme picks **Original purple**, **Black & white** (grayscale, keeping the green / amber / pink card-type colors), **Carolina blue** (the default) or **Crimson** (crimson & white, with violet cloze and blue links so neither blends into the red), in both Dark and Light. The Basic card style on your Anki cards follows the scheme, and every card restyles when you save the setting. Source view is now plain black text on a white page in every scheme and theme. The Settings window also fits on short screens now: only its middle scrolls, so the title and Save button are always in reach.
+**Four color schemes.** Settings → Color scheme picks **Original purple**, **Black & white** (the default: grayscale, keeping the green / amber / pink card-type colors), **Carolina blue** or **Crimson** (crimson & white, with violet cloze and blue links so neither blends into the red), in both Dark and Light. The Basic card style on your Anki cards follows the scheme, and every card restyles when you save the setting. Source view is now plain black text on a white page in every scheme and theme. The Settings window also fits on short screens now: only its middle scrolls, so the title and Save button are always in reach.
 
 **Carolina blue and #19468D.** A Carolina blue (#4B9CD3) and #19468D colorway in both themes: deep #19468D-tinted navy with Carolina accents in dark mode, and #19468D accents on pale blue-white in light mode. Reversible cards are now amber and document links violet, so neither blends into the blues. The **Basic** card style follows suit — #19468D headings (pale Carolina in night mode), a Carolina bar beside `&&` notes, amber reversible answers and violet links — and reaches every existing card the next time you Generate. The Solarized card style is unchanged.
 
@@ -176,7 +260,7 @@ Your papers are **plain markdown files on your own disk**, in folders that match
 
 **A collapsible sidebar.** `Ctrl+\` folds the folder tree down to an icon rail, or drag its edge to any width you like. Hovering the rail slides the tree out over the editor without reflowing your text, and both the width and the collapsed state persist.
 
-**Expand-all works everywhere, and now has a matching collapse-all.** `Ctrl+Shift+↓` unfolds a whole document on Windows, Linux, and macOS — it was previously `⇧⌘↓` and macOS-only. `Ctrl+Shift+↑` (`⇧⌘↑` on a Mac) is the mirror image: fold everything back to the outline the document opens with.
+**Expand-all works everywhere, and now has a matching collapse-all.** `Ctrl+Shift+↓` unfolds a whole document on Windows, Linux, and macOS — it was previously `⇧⌘↓` and macOS-only. `Ctrl+Shift+↑` (`⇧⌘↑` on a Mac) is the mirror image: fold everything into an outline.
 
 **Two editing bugs fixed.** Inserting an image on an indented line no longer knocks that line back to the left margin — the image lands at the cursor and the line keeps its place, the same as every other formatting button. Pasting a long block of outside text no longer collapses unrelated sections elsewhere in the document; a paste is an edit, not a new document, so it now leaves your folded and unfolded sections exactly as you left them.
 
@@ -444,8 +528,10 @@ Headings and indentation do two jobs at once: they keep the document readable, a
 
 - `#` through `######` — six heading levels. One subject per `#`, its parts as `##`.
 - **Tab / Shift+Tab** indent and outdent a line **together with everything nested under it**. A **blank line moves on its own** — it is not the parent of whatever happens to sit below it, so indenting one never drags that content along.
-- Any line with more-indented lines beneath it is a **parent**, and papers open with parents folded, so a long document greets you as an outline. Click the chevron to open one section, or press **`Ctrl+Shift+↓`** to unfold the entire document at once.
-- **Drag a block by its handle** to move it and its children.
+- Any line with more-indented lines beneath it is a **parent**, and papers open with everything showing. Click the chevron to fold one section, or press **`Ctrl+Shift+↑`** to fold them all and read a long document as an outline; **`Ctrl+Shift+↓`** unfolds everything again.
+- **Drag a block by its handle** to move it and its children. A bar shows where it will land: the top third of a line is above it, the bottom third below it, and the middle inside it.
+- **`Alt+↑` / `Alt+↓`** moves the line you're editing and its children. Past the end of its section it moves into the next one. In a code block it moves the line of code.
+- **Select several lines** with `Ctrl`+click, `Shift`+click or by dragging a box, then drag them together, or use `Tab`, `Shift+Tab`, `Alt+↑`, `Alt+↓` and `Delete` on all of them. Deleting a line deletes everything under it, folded lines included; `Ctrl+Z` brings it back.
 - **Right-click a block** for edit, duplicate, merge, delete, and **Create link…**.
 - **Ctrl+V** (**⌘V** on a Mac) pastes as copied: text with line breaks in it arrives as separate blocks, one per line.
 - **Ctrl+Shift+V** (**⇧⌘V** on a Mac) pastes as plain text, flattened onto a single line — every line break becomes a space. Use it for a paragraph lifted out of a textbook or PDF, where the breaks are only where the column ended. It also rejoins words hyphenated across a break (`propa-` + break → `propagation`) while leaving real compound hyphens alone (`ST-` + break → `ST-elevation`), strips soft hyphens, and collapses runs of whitespace. Also on the right-click menu as **Paste as plain text**.
@@ -479,12 +565,14 @@ The same breadcrumb appears in the **Create link…** search results, so two hea
 
 ### Creating a link
 
+The quick way: type `[[` in a line, then part of a paper's or heading's name, and press `Enter` on the one you want. (Not in tables or code blocks.) To link words you have already written:
+
 1. Click into a line and **highlight the phrase** you want to turn into a link.
 2. **Right-click** it and choose **Create link…**.
 3. Search for a target. Results are pre-filtered by the phrase you highlighted and show the full breadcrumb.
 4. Pick one. The phrase becomes underlined.
 
-You can link **from** body text or a heading, and **to** any heading at any depth or to a whole document. (`[[Paper title]]` used to link to a paper too; it's now plain text, and `[[…]]` is only for [card tags](#tag-and-nh).)
+You can link **from** body text or a heading, and **to** any heading at any depth or to a whole document. (`[[Paper title]]` typed out in full isn't a link: `[[…]]` left in a line is for [card tags](#tag-and-nh).)
 
 ### Following a link
 
@@ -553,6 +641,8 @@ Both views are derived from the markdown itself — there is no separate link da
 
 ## Searching
 
+To search or replace within the open paper, press `Ctrl+F` or `Ctrl+H`. To jump to a paper or heading by name, press `Ctrl+K`. The rest of this section is about searching all your papers.
+
 The sidebar search takes more than plain words:
 
 | Query | Meaning |
@@ -571,7 +661,7 @@ Every result is a place, not an excerpt: one row per matching line, reading `Doc
 ## Saving and generating
 
 - **Save** (`Ctrl+S`) writes the open paper. While it runs, both toolbar buttons gray out so adding cards can't start mid-save.
-- **Add Cards to Anki** (`Ctrl+G`, called Generate Cards before) saves first, then creates, updates, and removes Anki notes for that paper.
+- **Add Cards to Anki** (`Ctrl+G`, called Generate Cards before) saves first, then shows what it will create, change and remove. `Enter` goes ahead (when something would be removed, click the button instead) and `Escape` cancels. Cards you edited in Anki are listed apart, with the choice to keep them or use the paper's text. If nothing would change, no list opens. Adding a whole folder's cards skips this list.
 - **Autosave** runs on a timer (interval configurable in Settings).
 - **Closing the window** waits for any in-flight save or card adding to finish, and asks whether to keep waiting if it is slow.
 
@@ -642,11 +732,12 @@ Because papers are ordinary files, any backup you already run covers them: Time 
 
 ## Exporting
 
-The right end of the toolbar has three buttons:
+The **⋯** menu at the right end of the toolbar has:
 
-- **Import Markdown** — bring an existing `.md` in as a paper.
-- **Export Markdown** — write the paper back out as a `.md` file.
-- **Export PDF** — render the document as a PDF.
+- **Import Markdown or a shared paper…** — bring an existing `.md` in as a paper.
+- **Export as Markdown** — write the paper back out as a `.md` file.
+- **Export as PDF** — render the document as a PDF.
+- **Share with its pictures (.zip)** — pack the paper and its pictures into one file.
 
 The PDF is drawn by the same renderer as the editor, so what you see is what prints: indentation, tables, images, blockquotes, and inline formatting all carry over. Cards print as clean question-and-answer blocks. Editing marks — `[[tags]]`, `[[NH]]`, question ids, flags and hidden anchors — are stripped, images are embedded directly in the file so it stands alone, and the page is Letter with half-inch margins, always in light mode regardless of your editor theme.
 
@@ -657,18 +748,33 @@ The PDF is drawn by the same renderer as the editor, so what you see is what pri
 | Shortcut | Action |
 |---|---|
 | `Ctrl+Shift+P` | Open Anki Papers (from Anki's main window) |
+| `Ctrl+K` / `⌘K` on a Mac | Command palette: run any action, or go to any paper or heading |
 | `Ctrl+S` | Save the open paper |
 | `Ctrl+G` | Add cards to Anki |
 | `Ctrl+Shift+E` | Toggle Editor / Source view |
+| `Ctrl+Shift+K` / `⌘⇧K` on a Mac | Card preview: the card this line makes, as Anki will show it |
+| `Ctrl+Shift+F` / `⌘⇧F` on a Mac | Focus mode: only the page (`Esc` to leave) |
 | `Ctrl+Shift+↓` | Unfold every collapsed section in the document |
-| `Ctrl+Shift+↑` | Fold every section back up to the document's default outline |
+| `Ctrl+Shift+↑` | Fold every section, so the document reads as an outline |
 | `Tab` / `Shift+Tab` | Indent / outdent the line and its children |
+| `Alt+↑` / `Alt+↓` | Move the line, or the selected lines, up / down with their children |
+| `Alt+↑` / `Alt+↓` on an Outline heading | Move its whole section up / down |
+| `Alt+←` / `Alt+→` on an Outline heading | Raise / lower the level of its whole section |
+| `F2` / `Delete` on an Outline heading | Rename it / delete its whole section |
+| `Delete` or `Backspace` with lines selected | Delete them and everything under them |
 | `Enter` | Split the line at the cursor; the new line keeps its indentation |
 | `Backspace` at line start | Outdent, then merge into the line above |
 | `Ctrl+B` / `Ctrl+I` | Bold / italic (`<b>` / `<i>`) — press again to remove |
 | `Ctrl+U` | Underline — press again to remove |
 | `Ctrl+5` / `Ctrl+6` | Subscript / superscript — press again to remove |
 | `Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y` | Undo / redo |
+| `Ctrl+Shift+C` | Hide the selected text as a cloze, with the next number |
+| `Ctrl+Alt+Shift+C` | The same, with the last number used in the line |
+| `/` on an empty line | Open the insert menu (Editor view) |
+| `Esc` with text selected | Hide the toolbar over it |
+| `Ctrl+F` / `Ctrl+H` | Find / find and replace in the open paper (`⌘F` also finds on a Mac) |
+| `Enter` / `Shift+Enter` in the Find box, or `F3` / `Shift+F3` | Next / previous match |
+| `Enter` / `Ctrl+Enter` in the Replace box | Replace this match / every match |
 | `Ctrl+V` / `⌘V` on a Mac | Paste as copied — one block per line |
 | `Ctrl+Shift+V` / `⇧⌘V` on a Mac | Paste as plain text — flattened onto one line |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
@@ -695,14 +801,16 @@ The PDF is drawn by the same renderer as the editor, so what you see is what pri
 | `font_family` / `font_size` | Editor typeface |
 | `editor_theme` | `dark`, `light`, or `auto` |
 | `show_card_indicators` | The Basic / Reversible / Cloze / List / Item label in the capsule at the right of each card line (Settings → Editor → Card Type Badges; on by default) |
-| `color_scheme` | `carolina` (default), `purple`, `mono` or `crimson`: colors the app and the Basic card style |
+| `color_scheme` | `mono` (default: black, white and grey), `carolina`, `purple` or `crimson`: colors the app and the Basic card style |
 | `show_line_numbers` | Line numbers down the left of the editor and Source view (on by default) |
-| `show_chapter_bar` | `false` (default): the chapter bar shows only on papers where the toolbar's book button turned it on; `true`: on every paper that is a chapter of its folder's book or course |
+| `show_chapter_bar` | `false` (default): the chapter bar shows only on papers where you turned it on from the toolbar's **⋯** menu; `true`: on every paper that is a chapter of its folder's book or course |
 | `show_waiting_chapters` | `false` (default): hidden; `true`: chapters of a folder's book or course without a paper show faded in the sidebar |
-| `toolbar_scroll` | `false` (default): the toolbar wraps onto a second line on a narrow window; `true`: one row that scrolls sideways |
+| `toolbar_scroll` | When the toolbar has folded all it can and still doesn't fit: `false` (default) wraps onto a second line; `true` scrolls sideways |
 | `anki_edit_conflict` | `ask`, `preserve`, `overwrite`, or `abort` when a note was edited in Anki |
+| `review_before_adding` | List what Add Cards to Anki will do before it does it: `always` (default), `removals` (only when cards would be removed) or `never` |
 | `card_style` | `basic` (built-in) or `solarized` (Solarized Styling), each in the color scheme's own version — restyles every card when changed |
 | `text_replacements_enabled` | Mac only: apply your macOS Text Replacements as you type (on by default) |
+| `show_heading_path` | The line above the page showing which headings you are under as you scroll (on by default) |
 | `show_heading_card_counts` | How many cards sit under each H1, H2 and H3, at the right edge of the heading (on by default) |
 | `show_suspended_cards` | Fade suspended card lines and mark them ⓢ, say "All suspended" on headings, fade those topics in the Outline (on by default) |
 | `suspended_card_opacity` | How visible a suspended line stays, 30–100 (85 by default) |
@@ -753,6 +861,8 @@ The script bundles `__init__.py`, `manifest.json`, `config.json`, `config.md`, `
 | `core/parser.py` | Line parsing, card extraction, block anchors |
 | `core/storage.py` | Papers on disk, folder tree, collection mirror |
 | `core/card_manager.py` | Card generation, note types, markdown → note HTML |
+| `core/change_review.py` | What Add Cards to Anki would change, worked out without changing it |
+| `core/card_preview.py` | The card preview: a line's cards as Anki will show them |
 | `core/search_query.py` | The search language |
 | `core/qbank.py` | Question tags on headings and lines: reading the marks, which cards they reach, the Tag Shortcuts table and paper/folder overrides |
 | `core/flags.py` | Flags on headings and lines, and keeping them in step with flags set in Anki |

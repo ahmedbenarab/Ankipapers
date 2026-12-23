@@ -159,8 +159,13 @@ export default function GuideWindow({ topic: topicProp = 'start', onTopicChange,
                 <Ref code="[[tag]]" tone="muted">
                   Puts an Anki tag on that card, written as <code>AnkiPapers::tag</code>.
                   Anything you'd normally use tags for — searching, building a filtered
-                  deck before an exam — works the same way here. Double brackets are only
-                  for tags: <code>[[Paper title]]</code> no longer links to a paper.
+                  deck before an exam — works the same way here. Typing <code>[[</code>{' '}
+                  also offers papers to link to; just keep typing to write a tag.
+                </Ref>
+                <Ref code="[[ then a name" tone="muted">
+                  Links to a paper or heading: pick one from the list with Enter. It
+                  becomes a normal link, so it keeps working if you rename the paper.
+                  Press Esc if you wanted a tag.
                 </Ref>
                 <Ref code="[[NH]]" tone="muted">
                   Short for “no heading”. Every card normally shows the headings it came
@@ -300,8 +305,18 @@ export default function GuideWindow({ topic: topicProp = 'start', onTopicChange,
                   Anything tucked under that line comes with it. A blank line is the
                   exception — it moves on its own, so nudging one never drags along
                   whatever happens to sit below it. When a line has anything tucked
-                  under it, it starts folded up — click the little arrow beside it to
-                  open it.
+                  under it, click the little arrow beside it to fold it up or open it.
+                </Ref>
+                <Ref code="Alt+↑ / Alt+↓" tone="key">
+                  Moves a line up or down, with anything tucked under it. You can also
+                  drag it by its handle: drop it on the top or bottom of another line to
+                  go above or below, or on the middle to go inside. Cards keep their
+                  review history when they move.
+                </Ref>
+                <Ref code="Several lines" tone="key">
+                  Ctrl+click or Shift+click lines to select them, then drag them
+                  together, or press Tab, Shift+Tab, Alt+↑, Alt+↓ or Delete. Delete
+                  also takes whatever is tucked under them; Ctrl+Z brings it back.
                 </Ref>
                 <Ref code="Enter" tone="key">
                   Starts a new line at the same indentation as the one you were on.
@@ -330,6 +345,17 @@ export default function GuideWindow({ topic: topicProp = 'start', onTopicChange,
                   headings with their card counts. Click one to jump there. A dot left of a
                   heading shows its flag color, and a topic whose cards are all suspended is
                   faded.
+                </Ref>
+                <Ref code="Moving sections" tone="key">
+                  Drag a heading in the Outline to move it with everything under it; drop it
+                  onto another heading to put it inside. Right-click one, or press its ⋯, to
+                  rename it, move it, change its level or delete its section. The keys are
+                  Alt+↑, Alt+↓, Alt+←, Alt+→, F2 and Delete. Ctrl+Z undoes any of them.
+                </Ref>
+                <Ref code="Paper › Heading › Topic" tone="key">
+                  The line above the page shows which headings you are under as you scroll.
+                  Click one to go to it, or the paper's name to go to the top. Hide it in
+                  Settings → Editor → Heading Path.
                 </Ref>
                 <Ref code="The number on a heading" tone="key">
                   Every H1, H2 and H3 shows how many cards sit under it, at its right edge;
@@ -507,8 +533,10 @@ export default function GuideWindow({ topic: topicProp = 'start', onTopicChange,
                   and forward buttons do the same.
                 </Ref>
                 <Ref code="Toolbar" tone="key">
-                  On a narrow window the toolbar wraps onto a second line. If you'd rather
-                  it stayed on one line, choose <b>Settings → Toolbar → Scroll sideways</b>;
+                  T holds more text styles, H the headings, + images, tables, quotes and
+                  code, and ⋯ at the right end import, export and sharing. On a narrow window
+                  tools fold into these menus, and then the toolbar wraps onto a second line.
+                  If you'd rather it stayed on one line, choose <b>Settings → Toolbar → Scroll sideways</b>;
                   then a trackpad, a mouse wheel or the thin bar under it scrolls it.
                 </Ref>
                 <Ref code="●" tone="key">
@@ -608,9 +636,9 @@ export default function GuideWindow({ topic: topicProp = 'start', onTopicChange,
                 <Ref code="Chapter bar" tone="key">
                   A line above a chapter paper showing its book and chapter, with steps to
                   the previous and next chapter. It's hidden by default to keep one
-                  toolbar. Press the book button in the toolbar to show it on that paper
+                  toolbar. Turn it on for one paper from the ⋯ menu in the toolbar
                   (it remembers), or turn on <b>Settings → Chapter Bar</b> to show it on
-                  every chapter paper; while that's on, the toolbar button is grayed out.
+                  every chapter paper; while that's on, the menu item is grayed out.
                 </Ref>
                 <Ref code="Remove a source" tone="muted">
                   Right-click the folder and choose <b>Remove “…”</b>, or use the bin icon in
@@ -664,7 +692,9 @@ export default function GuideWindow({ topic: topicProp = 'start', onTopicChange,
               >
                 <Ref code="Ctrl+S" tone="key">Save the paper you're in.</Ref>
                 <Ref code="Ctrl+G" tone="key">
-                  Make the cards. It saves first, so nothing you've just typed is missed.
+                  Make the cards. It saves first, so nothing you've just typed is missed,
+                  then lists what it will add, change and remove. Nothing in Anki changes
+                  until you confirm.
                 </Ref>
                 <Ref code="Ctrl+Shift+E" tone="key">
                   Switch between the normal editor and the plain text behind it. Handy
@@ -684,7 +714,36 @@ export default function GuideWindow({ topic: topicProp = 'start', onTopicChange,
                   to take it off, or the other pair to swap. The two buttons next to
                   strikethrough in the toolbar do the same.
                 </Ref>
-                <Ref code="Ctrl+Z / Ctrl+Shift+Z" tone="key">Undo and redo.</Ref>
+                <Ref code="Ctrl+K" tone="key">
+                  One box for everything: type to run an action, go to any paper or
+                  heading, or start a new paper. Begin with &gt; to search the actions only.
+                </Ref>
+                <Ref code="Ctrl+Shift+C" tone="key">
+                  Hides the selected text as a cloze with the next number. Add Alt to use
+                  the last number again, so both are hidden on one card. These are the
+                  keys Anki's own editor uses.
+                </Ref>
+                <Ref code="Select text" tone="key">
+                  In the line you are editing, shows a small toolbar right over it:
+                  formatting, cloze and links. Press a highlighted button to take that
+                  format off, or Esc to hide the toolbar.
+                </Ref>
+                <Ref code="/" tone="key">
+                  On an empty line, opens a menu of everything you can insert: cards,
+                  headings, lists, tables, code blocks, images. Keep typing to narrow
+                  it, then press Enter. The part to fill in is selected for you.
+                </Ref>
+                <Ref code="Ctrl+F / Ctrl+H" tone="key">
+                  Find, or find and replace, in the open paper. Enter goes to the next
+                  match and Shift+Enter to the one before. In the Replace box, Enter
+                  replaces one match and Ctrl+Enter all of them. The hidden names that
+                  tie lines to your cards, link addresses and cloze numbers are left
+                  alone.
+                </Ref>
+                <Ref code="Ctrl+Z / Ctrl+Shift+Z" tone="key">
+                  Undo and redo. Each paper keeps its own steps when you switch
+                  between tabs, until you close the window.
+                </Ref>
                 {IS_MAC && (
                   <Ref code="Shortcut + Space" tone="key">
                     Your macOS Text Replacements work here too. Type a shortcut from
@@ -709,6 +768,16 @@ export default function GuideWindow({ topic: topicProp = 'start', onTopicChange,
                   Back and forward through the papers you have visited, the same as the
                   arrows at the left of the toolbar.
                 </Ref>
+                <Ref code="Ctrl+Shift+K" tone="key">
+                  Card preview: shows the card the line you are on makes, as Anki will
+                  show it, and follows you as you type. If the line makes no card, it
+                  says why. Nothing is added to Anki.
+                </Ref>
+                <Ref code="Ctrl+Shift+F" tone="key">
+                  Focus mode: hides everything but the page. Press Esc to leave; your
+                  sidebar and panels come back as they were. Saving, adding cards and
+                  finding still work from the keyboard.
+                </Ref>
                 <Ref code={'Ctrl+\\'} tone="key">
                   Fold the folder list away and give the whole window to what you're
                   writing. It shrinks to a narrow strip of icons rather than
@@ -719,14 +788,12 @@ export default function GuideWindow({ topic: topicProp = 'start', onTopicChange,
                   folds away on its own.
                 </Ref>
                 <Ref code={IS_MAC ? 'Ctrl+Shift+↓ or ⇧⌘↓' : 'Ctrl+Shift+↓'} tone="key">
-                  Unfold the whole document at once. Papers open with every nested
-                  section folded up so a long one reads as an outline, and this opens
-                  all of it in one press when you want the full text back.
+                  Unfold the whole document at once. Papers open this way, with every
+                  line showing; use it to get back there after folding.
                 </Ref>
                 <Ref code={IS_MAC ? 'Ctrl+Shift+↑ or ⇧⌘↑' : 'Ctrl+Shift+↑'} tone="key">
-                  The mirror image: fold every section back up to the same outline
-                  the document opens with. Handy after unfolding everything to skim,
-                  when you want to collapse it again without reopening the paper.
+                  The mirror image: fold every section, so a long paper reads as an
+                  outline. Each folded line says how many cards or lines it hides.
                 </Ref>
                 <Ref code={PASTE_KEY} tone="key">
                   Paste as it was copied. Text that came with line breaks in it
@@ -749,8 +816,8 @@ export default function GuideWindow({ topic: topicProp = 'start', onTopicChange,
                 title="Sharing and pictures"
                 blurb="A paper only stores each picture's name; the picture itself lives in your Anki media folder. Sharing packs the pictures in with the papers, so whoever opens it sees exactly what you see."
               >
-                <Ref code="Share button" tone="key">
-                  On the toolbar, next to Export PDF. Saves this paper and every picture
+                <Ref code="Share with its pictures" tone="key">
+                  In the ⋯ menu at the right end of the toolbar. Saves this paper and every picture
                   it shows as one .zip you can email or drop in a shared folder. If a
                   picture is missing from your media folder it's left out, and you're
                   told which.

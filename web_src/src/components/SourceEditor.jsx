@@ -2,7 +2,7 @@ import React, { useRef, useEffect, useImperativeHandle, forwardRef, useCallback,
 import { ExternalLink } from 'lucide-react'
 import { openInBrowser } from '../bridge'
 import { getLineIndexAtCursor, getLineTextAtIndex, resolveNoteIdForLine } from '../crossLink'
-import { BASIC_CARD_RE, LIST_ITEM_RE, listItemCounts, toggleTagSegment, findTextReplacement } from '../blockFormat'
+import { BASIC_CARD_RE, LIST_ITEM_RE, listItemCounts, toggleTagSegment, clozeText, findTextReplacement } from '../blockFormat'
 import { codeLineMap } from '../codeBlocks'
 
 // ─── Card Counting ──────────────────────────────────
@@ -62,12 +62,8 @@ const formatActions = {
     if (sel) { wrapSelection(ta, '{{', '}}') }
     else { insertAtCursor(ta, '{{cloze text}}') }
   },
-  multiCloze: (ta) => {
-    const next = getNextClozeNumberAtCursor(ta)
-    const sel = getSelection(ta)
-    if (sel) { wrapSelection(ta, `{{c${next}::`, '}}') }
-    else { insertAtCursor(ta, `{{c${next}::cloze text}}`) }
-  },
+  multiCloze: (ta) => clozeInTextarea(ta, false),
+  sameCloze: (ta) => clozeInTextarea(ta, true),
   insertTable: (ta) => insertAtCursor(ta, '\n| Column 1 | Column 2 |\n| --- | --- |\n| Value 1 | Value 2 |\n'),
   tableAddRow: (ta) => addTableRowAtCursor(ta),
   tableAddColumn: (ta) => addTableColumnAtCursor(ta),
@@ -143,21 +139,15 @@ function insertAtCursor(ta, text) {
   ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
-function getLineRangeAtCursor(ta) {
-  const start = ta.selectionStart
-  const text = ta.value
-  const lineStart = text.lastIndexOf('\n', start - 1) + 1
-  const lineEnd = text.indexOf('\n', start)
-  return [lineStart, lineEnd === -1 ? text.length : lineEnd]
-}
-
-function getNextClozeNumberAtCursor(ta) {
-  const [lineStart, lineEnd] = getLineRangeAtCursor(ta)
-  const line = ta.value.substring(lineStart, lineEnd)
-  const matches = [...line.matchAll(/\{\{c(\d+)::/g)]
-  let max = 0
-  for (const m of matches) max = Math.max(max, parseInt(m[1], 10) || 0)
-  return max + 1
+// Same as in the block editor. Returns a message when it can't be done.
+function clozeInTextarea(ta, same) {
+  const row = ta.value.slice(0, ta.selectionStart).split('\n').length - 1
+  if (codeLineMap(ta.value.split('\n')).has(row)) return 'Code blocks can’t hold clozes'
+  const r = clozeText(ta.value, ta.selectionStart, ta.selectionEnd, same)
+  if (r.error) return r.error
+  ta.value = r.line
+  ta.selectionStart = r.selStart; ta.selectionEnd = r.selEnd
+  ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
 function parseTableRow(line) {
@@ -287,7 +277,7 @@ function highlightMarkdown(text) {
 }
 
 // ─── Component ──────────────────────────────────────
-const SourceEditor = forwardRef(function SourceEditor({ content, onChange, onCardCountChange, settings, cardRefs, textReplacements = null, onHistoryCheckpoint }, ref) {
+const SourceEditor = forwardRef(function SourceEditor({ content, onChange, onCardCountChange, settings, cardRefs, textReplacements = null, onHistoryCheckpoint, onVisibleLineChange }, ref) {
   const textareaRef = useRef(null)
   const overlayRef = useRef(null)
   const countTimerRef = useRef(null)
@@ -318,7 +308,7 @@ const SourceEditor = forwardRef(function SourceEditor({ content, onChange, onCar
     // Put the caret at the start of a line (0-based), center it, and give it
     // the same brief highlight the editor uses. Used when a search result or
     // link lands while Source view is open.
-    goToLine: (lineIndex) => {
+    goToLine: (lineIndex, { align = 'center' } = {}) => {
       const ta = textareaRef.current
       if (!ta || lineIndex == null || lineIndex < 0) return
       const lines = ta.value.split('\n')
@@ -329,7 +319,8 @@ const SourceEditor = forwardRef(function SourceEditor({ content, onChange, onCar
       ta.setSelectionRange(offset, offset)
       const lineEl = overlayRef.current?.querySelector(`.src-line[data-line="${idx + 1}"]`)
       if (lineEl) {
-        ta.scrollTop = Math.max(0, lineEl.offsetTop + lineEl.offsetHeight / 2 - ta.clientHeight / 2)
+        ta.scrollTop = align === 'start' ? lineEl.offsetTop
+          : Math.max(0, lineEl.offsetTop + lineEl.offsetHeight / 2 - ta.clientHeight / 2)
         overlayRef.current.scrollTop = ta.scrollTop // keep the highlight layer in step
         lineEl.classList.remove('src-line-revealed')
         void lineEl.offsetWidth // restart the animation if it is already running
@@ -338,6 +329,48 @@ const SourceEditor = forwardRef(function SourceEditor({ content, onChange, onCar
       }
       bumpCursor()
     },
+    // Undo / redo: back to where the change was, once the text is drawn.
+    restoreCaret: ({ line, column }) => {
+      requestAnimationFrame(() => {
+        const ta = textareaRef.current
+        if (!ta) return
+        const at = ta.value.split('\n').slice(0, line).reduce((n, l) => n + l.length + 1, 0) + column
+        ta.focus()
+        ta.setSelectionRange(at, at)
+        bumpCursor()
+      })
+    },
+    // Find: bring a line into view without moving the cursor there.
+    showLine: (line) => {
+      requestAnimationFrame(() => {
+        const ta = textareaRef.current
+        const el = overlayRef.current?.querySelector(`.src-line[data-line="${line + 1}"]`)
+        if (!ta || !el) return
+        if (el.offsetTop < ta.scrollTop || el.offsetTop + el.offsetHeight > ta.scrollTop + ta.clientHeight) {
+          ta.scrollTop = Math.max(0, el.offsetTop + el.offsetHeight / 2 - ta.clientHeight / 2)
+          overlayRef.current.scrollTop = ta.scrollTop
+        }
+      })
+    },
+    // Find closed: put the cursor back in the page with the match selected.
+    selectRange: ({ line, start, end }) => {
+      const ta = textareaRef.current
+      if (!ta) return
+      const at = ta.value.split('\n').slice(0, line).reduce((n, l) => n + l.length + 1, 0)
+      ta.focus({ preventScroll: true })
+      ta.setSelectionRange(at + start, at + end)
+      bumpCursor()
+    },
+    getCaret: () => {
+      const ta = textareaRef.current
+      if (!ta) return null
+      const before = ta.value.slice(0, ta.selectionStart).split('\n')
+      return { line: before.length - 1, column: before[before.length - 1].length }
+    },
+    getSelectedText: () => {
+      const ta = textareaRef.current
+      return ta ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : ''
+    },
     applyFormat: (action, extra) => {
       if (textareaRef.current) {
         if (action === 'insertImageMd' && extra) {
@@ -345,7 +378,7 @@ const SourceEditor = forwardRef(function SourceEditor({ content, onChange, onCar
         } else if (action === 'tableApply' && extra) {
           ensureTableAtCursor(textareaRef.current, extra.rows, extra.cols)
         } else if (formatActions[action]) {
-          formatActions[action](textareaRef.current)
+          return formatActions[action](textareaRef.current)
         }
       }
     },
@@ -420,13 +453,28 @@ const SourceEditor = forwardRef(function SourceEditor({ content, onChange, onCar
   // rebuild the whole layer and wipe a line's highlight class.
   const highlightedHtml = useMemo(() => ({ __html: highlightMarkdown(content) }), [content])
 
+  // The line at the top of the view, as in the block editor.
+  const visibleLineRaf = useRef(0)
+  const reportVisibleLine = useCallback(() => {
+    cancelAnimationFrame(visibleLineRaf.current)
+    visibleLineRaf.current = requestAnimationFrame(() => {
+      const top = (textareaRef.current?.scrollTop ?? 0) + 24
+      for (const el of overlayRef.current?.querySelectorAll('.src-line[data-line]') || []) {
+        if (el.offsetTop + el.offsetHeight > top) { onVisibleLineChange?.(Number(el.dataset.line) - 1); return }
+      }
+    })
+  }, [onVisibleLineChange])
+  useEffect(() => { reportVisibleLine() }, [content, reportVisibleLine])
+  useEffect(() => () => cancelAnimationFrame(visibleLineRaf.current), [])
+
   const syncScroll = useCallback(() => {
+    reportVisibleLine()
     const ta = textareaRef.current
     const ov = overlayRef.current
     if (!ta || !ov) return
     ov.scrollTop = ta.scrollTop
     ov.scrollLeft = ta.scrollLeft
-  }, [])
+  }, [reportVisibleLine])
 
   return (
     <div className="source-editor-wrap">

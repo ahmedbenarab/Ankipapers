@@ -60,7 +60,7 @@ function SearchMatchBadges({ result }) {
   )
 }
 
-export default function Sidebar({ papers, folders, activePaperId, onSelectPaper, onGoToLine, onCreatePaper, onDeletePaper, onCreateFolder, onMovePaper, onMoveFolder, onSelectFolder, selectedFolder, onGoHome, onOpenSettings, onOpenGuide, onDeleteFolder, onRenameFolder, onGenerateFolder, onShareFolder, onQbankPrefix, collapsed = false, width = 260, onToggleCollapse, outline = null, outlineTitle = '', outlineCurrentLine = 0, onJumpToHeading, currentPaper = null, folderSources = {}, onFolderSource, onCreateWaitingChapter, showWaiting = false }) {
+export default function Sidebar({ papers, folders, activePaperId, onSelectPaper, onGoToLine, onCreatePaper, onDeletePaper, onCreateFolder, onMovePaper, onMoveFolder, onSelectFolder, selectedFolder, onGoHome, onOpenSettings, onOpenGuide, onDeleteFolder, onRenameFolder, onGenerateFolder, onShareFolder, onQbankPrefix, collapsed = false, width = 260, onToggleCollapse, outline = null, outlineTitle = '', outlineCurrentLine = 0, onJumpToHeading, outlineActions, currentPaper = null, folderSources = {}, onFolderSource, onCreateWaitingChapter, showWaiting = false }) {
   // Papers (the folder tree) or Outline (the open paper's headings).
   const [tab, setTab] = useState('papers')
   const [peeking, setPeeking] = useState(false)
@@ -564,11 +564,13 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
 
       {tab === 'outline' && (
         <OutlinePanel
+          key={activePaperId}
           items={outline}
           title={outlineTitle}
           totalCards={papers.find((p) => p.id === activePaperId)?.card_refs?.length || 0}
           currentLine={outlineCurrentLine}
           onJump={onJumpToHeading}
+          {...outlineActions}
         />
       )}
 
