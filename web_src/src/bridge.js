@@ -102,10 +102,13 @@ export async function deletePaper(id) {
 export async function movePaperToFolder(id, folder) {
   return call('move_paper_to_folder', { paper_id: id, folder_path: folder });
 }
-/** @param {string} ankiEditConflict preserve | overwrite | abort */
-export async function generateCards(id, ankiEditConflict = 'preserve') {
+/**
+ * @param {string} ankiEditConflict preserve | overwrite | abort
+ * @param {boolean} progress report each card to window.ankiPapersGenerateProgress(done, total)
+ */
+export async function generateCards(id, ankiEditConflict = 'preserve', progress = false) {
   const policy = ankiEditConflict || 'preserve';
-  return call('generate_cards', { paper_id: id, anki_edit_conflict: policy });
+  return call('generate_cards', { paper_id: id, anki_edit_conflict: policy, progress });
 }
 
 /** The cards a line makes, as Anki will show them (core/card_preview.py). */
@@ -399,7 +402,15 @@ function createMockBridge() {
       return { ok: true };
     },
     // Slightly slow, like the real thing, so progress is visible in dev.
-    generate_cards: () => new Promise((r) => setTimeout(() => r({ created: 3, updated: 1, deleted: 0 }), 250)),
+    // Dev only: window.__apMockGenerate = { total, ms, result } for a longer run.
+    generate_cards: async ({ progress }) => {
+      const { total = 4, ms = 250, result } = (typeof window !== 'undefined' && window.__apMockGenerate) || {};
+      for (let i = 0; i <= total; i++) {
+        if (progress) window.ankiPapersGenerateProgress?.(i, total);
+        await new Promise((r) => setTimeout(r, ms / (total + 1)));
+      }
+      return result || { created: 3, updated: 1, deleted: 0 };
+    },
     check_anki_edit_conflicts: () => ({ conflicts: [] }),
     review_changes: () => ({
       created: [{ line: 2, type: 'basic', text: 'Best drug → ACE inhibitor', cards: 1 }, { line: 4, type: 'reversible', text: 'LVEF ⇔ ejection fraction', cards: 2 }],

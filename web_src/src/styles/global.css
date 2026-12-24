@@ -590,6 +590,7 @@ body.is-sidebar-snapping .sidebar-resizer { background: var(--orange); }
 .fmt-btn:active { background: var(--bg-active); color: var(--text-primary); }
 .fmt-btn.accent-green { color: var(--green); }
 .fmt-btn.accent-green:hover { color: var(--green-light); }
+.fmt-btn.fmt-btn-wide { width: auto; padding: 0 5px; white-space: nowrap; }
 .fmt-btn.accent-pink { color: var(--pink); }
 .fmt-btn.accent-pink:hover { color: var(--pink); filter: brightness(1.2); }
 .fmt-btn.accent-blue { color: var(--reversible); }
@@ -2078,16 +2079,29 @@ button.review-head:hover .review-line { color: var(--text-primary); text-decorat
 .settings-shortcut kbd { background: var(--bg-primary); border: 1px solid var(--border); border-radius: 3px; padding: 1px 6px; font-family: var(--font-mono); font-size: 11px; color: var(--accent); margin-right: 8px; }
 
 /* ─── Toast ──────────────────────────────────────── */
+.toast-stack {
+  position: fixed; bottom: 48px; right: 20px; z-index: 2000;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+  max-width: min(440px, calc(100vw - 40px));
+}
 .toast {
-  position: fixed; bottom: 48px; right: 20px;
+  position: relative; overflow-wrap: anywhere;
   background: var(--bg-surface); border: 1px solid var(--border);
   border-radius: var(--radius-md); padding: 10px 18px;
   color: var(--text-primary); font-size: 13px;
-  box-shadow: 0 8px 30px rgba(0,0,0,0.3); z-index: 2000;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.3);
   animation: slideIn 0.3s ease-out;
 }
 .toast.success { border-color: var(--green); }
 .toast.error { border-color: var(--red); }
+.toast.closable { padding: 14px 38px 14px 18px; line-height: 1.45; }
+.toast-close {
+  position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  color: var(--text-muted); cursor: pointer;
+}
+.toast-close:hover { background: var(--bg-hover); color: var(--text-primary); }
 @keyframes slideIn { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 
 /* ─── Ko-fi Support Banner ──────────────────────── */
@@ -2582,6 +2596,26 @@ button.review-head:hover .review-line { color: var(--text-primary); text-decorat
 
 /* Subscript / superscript: line-height 0 stops them pushing the line apart. */
 sub, sup { line-height: 0; }
+
+/* ─── Add to Anki: the loading wheel ─────────────── */
+.gen-wheel-overlay { cursor: progress; z-index: 10001; } /* over the toolbar on selected text */
+.gen-wheel {
+  display: flex; flex-direction: column; align-items: center;
+  min-width: 260px; padding: 28px 32px 24px;
+  background: var(--bg-secondary); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+}
+.gen-wheel-dial { position: relative; width: 132px; height: 132px; }
+.gen-wheel-dial svg { display: block; transform: rotate(-90deg); }
+.gen-wheel-dial circle { fill: none; stroke-width: 9; }
+.gen-wheel-track { stroke: var(--border); }
+.gen-wheel-fill { stroke: var(--accent); stroke-linecap: round; }
+.gen-wheel-pct {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 27px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums;
+}
+.gen-wheel-title { margin-top: 18px; font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.gen-wheel-status { margin-top: 4px; font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 
 /* ─── Generate all cards in folder ───────────────── */
 .folder-gen-modal { min-width: 420px; max-width: 520px; }

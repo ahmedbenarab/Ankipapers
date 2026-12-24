@@ -13,7 +13,7 @@ const BUTTONS = [
   { action: 'inlineCode', icon: Code, title: 'Inline code' },
   { action: 'math', icon: Sigma, title: 'Inline math ($...$)' },
   'sep',
-  { action: 'cloze', label: '{{}}', title: 'Hide this text (cloze)', className: 'accent-pink' },
+  { action: 'sameCloze', label: 'C ØΔ', title: 'Hide this text with the same cloze number (Ctrl+Alt+Shift+C)', className: 'accent-pink fmt-btn-wide' },
   { action: 'multiCloze', label: 'c+', title: 'Hide this text as the next cloze number (Ctrl+Shift+C)', className: 'accent-pink' },
   'sep',
   { action: 'link', icon: Link2, title: 'Link to a paper or heading' },
@@ -171,7 +171,7 @@ export default function SelectionToolbar({ inputRef, areaRef, content, onFormat,
       {BUTTONS.map((b, i) => {
         if (b === 'sep') return <div key={i} className="fmt-sep" />
         const Icon = b.icon
-        const on = active.has(b.action)
+        const on = active.has(b.action === 'sameCloze' ? 'cloze' : b.action)
         const off = nests && /cloze/i.test(b.action)
         return (
           <button

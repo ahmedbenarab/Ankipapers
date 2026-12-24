@@ -99,9 +99,9 @@ Your papers are **plain markdown files on your own disk**, in folders that match
 
 **Clozes from the keyboard.** Select the words to hide and press `Ctrl+Shift+C`, as in Anki's own editor (`⌘⇧C` also works on a Mac). It works in the Editor and Source views.
 - **`Ctrl+Shift+C`** uses the next number in the line, so each cloze gets its own card.
-- **`Ctrl+Alt+Shift+C`** uses the last number again, so both are hidden on one card.
+- **`Ctrl+Alt+Shift+C`** uses the line's highest number again, so both are hidden on one card.
 - **With nothing selected** it puts in an empty cloze with the cursor inside it. On text that is already a cloze, it takes the cloze off.
-- **The rest of the line is left alone:** bullets, heading marks and spaces stay outside the braces, and it won't put a cloze inside another. The `c+` toolbar button works the same way.
+- **The rest of the line is left alone:** bullets, heading marks and spaces stay outside the braces, and it won't put a cloze inside another. The `c+` (next number) and `C ØΔ` (same number) toolbar buttons work the same way.
 
 **Formatting where you're looking.** Select text in the line you're editing and a small toolbar appears right over it: bold, italic, underline, strikethrough, subscript, superscript, code, math, cloze, numbered cloze and link.
 - **Buttons switch off as well as on:** a format that is already there is highlighted, and pressing it again takes it off. That now works for strikethrough, code, math and clozes too, here and on the main toolbar.
@@ -661,7 +661,7 @@ Every result is a place, not an excerpt: one row per matching line, reading `Doc
 ## Saving and generating
 
 - **Save** (`Ctrl+S`) writes the open paper. While it runs, both toolbar buttons gray out so adding cards can't start mid-save.
-- **Add Cards to Anki** (`Ctrl+G`, called Generate Cards before) saves first, then shows what it will create, change and remove. `Enter` goes ahead (when something would be removed, click the button instead) and `Escape` cancels. Cards you edited in Anki are listed apart, with the choice to keep them or use the paper's text. If nothing would change, no list opens. Adding a whole folder's cards skips this list.
+- **Add Cards to Anki** (`Ctrl+G`, called Generate Cards before) saves first, then shows what it will create, change and remove. `Enter` goes ahead (when something would be removed, click the button instead) and `Escape` cancels. Cards you edited in Anki are listed apart, with the choice to keep them or use the paper's text. If nothing would change, no list opens. Adding a whole folder's cards skips this list. A wheel shows how many cards are done, and the result stays on screen for a minute, or until you close it with its x.
 - **Autosave** runs on a timer (interval configurable in Settings).
 - **Closing the window** waits for any in-flight save or card adding to finish, and asks whether to keep waiting if it is slow.
 
@@ -769,7 +769,7 @@ The PDF is drawn by the same renderer as the editor, so what you see is what pri
 | `Ctrl+5` / `Ctrl+6` | Subscript / superscript — press again to remove |
 | `Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y` | Undo / redo |
 | `Ctrl+Shift+C` | Hide the selected text as a cloze, with the next number |
-| `Ctrl+Alt+Shift+C` | The same, with the last number used in the line |
+| `Ctrl+Alt+Shift+C` | The same, with the line's highest number again |
 | `/` on an empty line | Open the insert menu (Editor view) |
 | `Esc` with text selected | Hide the toolbar over it |
 | `Ctrl+F` / `Ctrl+H` | Find / find and replace in the open paper (`⌘F` also finds on a Mac) |

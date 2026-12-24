@@ -37,6 +37,7 @@ import ChangeReview from './components/ChangeReview'
 import { TimerDonePopup } from './components/ToolbarTimer'
 import CardPreview from './components/CardPreview'
 import { timer } from './timerStore'
+import GenerateWheel from './components/GenerateWheel'
 import FolderGenerateDialog from './components/FolderGenerateDialog'
 import TableDialog from './components/TableDialog'
 import SourcesPanel from './components/SourcesPanel'
@@ -63,6 +64,10 @@ const IS_MAC = typeof navigator !== 'undefined' &&
   /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '')
 
 const SIDEBAR_DEFAULT_WIDTH = 260
+
+const TOAST_MS = 3000
+// What Add to Anki did, or why it couldn't: long enough to read, with an x.
+const RESULT_TOAST_MS = 60000
 
 // Let the folder-Generate progress dialog paint before the next paper: each
 // Generate holds Anki's main thread until it returns. Never waits on animation
@@ -157,6 +162,11 @@ export default function App() {
   const [decks, setDecks] = useState([])
   const [viewMode, setViewMode] = useState('blocks') // 'blocks' or 'source'
   const [toast, setToast] = useState(null)
+  // Add to Anki's outcome has a box of its own, so a passing "Saved" message
+  // neither replaces it nor cuts its time short.
+  const [resultToast, setResultToast] = useState(null)
+  // The loading wheel: null | { phase: 'checking' | 'adding' | 'finishing', done, total }
+  const [genProgress, setGenProgress] = useState(null)
   const [cardCounts, setCardCounts] = useState({ basic: 0, reversible: 0, cloze: 0 })
   const [showSettings, setShowSettings] = useState(false)
   // The guide's window, and the topic it reopens on.
@@ -1073,10 +1083,27 @@ export default function App() {
 
   const handleCardCountChange = useCallback((counts) => { setCardCounts(counts) }, [])
 
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type })
-    setTimeout(() => setToast(null), 3000)
-  }
+  // Each message is a new object, so its timer starts over with it and an
+  // earlier message's timer can't close a later one.
+  const showToast = (message, type = 'success') => setToast({ message, type })
+  const showResult = (message, type = 'success') => setResultToast({ message, type })
+  useEffect(() => {
+    if (!toast) return undefined
+    const t = setTimeout(() => setToast(null), TOAST_MS)
+    return () => clearTimeout(t)
+  }, [toast])
+  useEffect(() => {
+    if (!resultToast) return undefined
+    const t = setTimeout(() => setResultToast(null), RESULT_TOAST_MS)
+    return () => clearTimeout(t)
+  }, [resultToast])
+
+  // Called by gui/bridge.py as each card is written.
+  useEffect(() => {
+    window.ankiPapersGenerateProgress = (done, total) => setGenProgress((p) => (
+      p && { phase: done < total ? 'adding' : 'finishing', done, total }))
+    return () => { delete window.ankiPapersGenerateProgress }
+  }, [])
   toastRef.current = showToast
 
   const handleDraftFromEditor = useCallback(() => {
@@ -1148,26 +1175,29 @@ export default function App() {
   // Generate always saves first, then generates. The busy lock keeps the Save
   // button disabled for the whole operation.
   const runGenerateWithPolicy = useCallback(async (policy) => {
-    const paper = paperRef.current
-    if (!paper || isBusyRef.current) return
+    if (!paperRef.current || isBusyRef.current) return
     setBusy(true, 'generating')
+    setResultToast(null)
+    setGenProgress({ phase: 'checking', done: 0, total: 0 })
     try {
+      await letPaint()
+      const paper = paperRef.current
       const saved = await persistPaper(await reconcileBacklinks(paper))
       if (saved && saved.error) {
-        showToast(`Save failed, so no cards were added: ${saved.error}`, 'error')
+        showResult(`Save failed, so no cards were added: ${saved.error}`, 'error')
         return
       }
-      const result = await generateCards(paper.id, policy)
+      const result = await generateCards(paper.id, policy, true)
       await refreshPapers()
       if (result.error === 'anki_edit_conflicts') {
-        showToast(
+        showResult(
           `Cards not added: ${result.conflicts?.length ?? 0} card(s) edited in Anki (Settings: stop on conflict)`,
           'error'
         )
         return
       }
       if (result.error) {
-        showToast(`Error: ${result.error}`, 'error')
+        showResult(`Error: ${result.error}`, 'error')
         return
       }
       const reloaded = await loadPaper(paper.id)
@@ -1200,11 +1230,12 @@ export default function App() {
       if (unknown.length) {
         parts.push(`${unknown.length === 1 ? `“${unknown[0]}” uses a tag shortcut` : `${unknown.length} lines use tag shortcuts`} not in Settings, so ${unknown.length === 1 ? 'it was' : 'they were'} not tagged`)
       }
-      showToast(parts.join(', '), unknown.length ? 'error' : 'success')
+      showResult(parts.join(', '), unknown.length ? 'error' : 'success')
     } catch (e) {
-      showToast(`Adding cards to Anki failed: ${e?.message || e}`, 'error')
+      showResult(`Adding cards to Anki failed: ${e?.message || e}`, 'error')
     } finally {
       setBusy(false)
+      setGenProgress(null)
     }
   }, [refreshPapers, setBusy, persistPaper, reconcileBacklinks, markSaved, history, handleHistoryCheckpoint])
 
@@ -1279,24 +1310,34 @@ export default function App() {
   }, [paper, noteStats, weakMarkersOn, settings.show_suspended_cards])
 
   const handleGenerate = useCallback(async () => {
-    const paper = paperRef.current
-    if (!paper || isBusyRef.current) return
-    
+    if (!paperRef.current || isBusyRef.current) return
+
+    // The wheel covers the page while the cards are checked. It steps aside for
+    // the review or a question, and runGenerateWithPolicy brings it back.
+    const startChecking = async () => {
+      setBusy(true, 'generating')
+      setResultToast(null)
+      setGenProgress({ phase: 'checking', done: 0, total: 0 })
+      await letPaint()
+    }
+    const stopChecking = () => { setBusy(false); setGenProgress(null) }
+
     const mode = settings.anki_edit_conflict || 'ask'
     // Show what would change first (core/change_review.py), unless there is
     // nothing to show or Settings asks for it only when cards would go.
     const when = settings.review_before_adding || 'always'
     if (when !== 'never') {
-      setBusy(true, 'generating')
       try {
+        await startChecking()
+        const paper = paperRef.current
         const saved = await persistPaper(paper)
         if (saved?.error) {
-          showToast(`Save failed, so no cards were added: ${saved.error}`, 'error')
+          showResult(`Save failed, so no cards were added: ${saved.error}`, 'error')
           return
         }
         const review = await reviewChanges(paper.id)
         if (review.error) {
-          showToast(`Could not review the changes, so no cards were added: ${review.error}`, 'error')
+          showResult(`Could not review the changes, so no cards were added: ${review.error}`, 'error')
           return
         }
         const removes = review.removed.length > 0 || review.updated.some((u) => u.cards_removed)
@@ -1307,28 +1348,32 @@ export default function App() {
           return
         }
       } catch (e) {
-        showToast(`Could not review the changes, so no cards were added: ${e?.message || e}`, 'error')
+        showResult(`Could not review the changes, so no cards were added: ${e?.message || e}`, 'error')
         return
       } finally {
-        setBusy(false)
+        stopChecking()
       }
     }
     if (mode === 'ask') {
-      setBusy(true, 'generating')
       let hasConflict = false
       try {
+        await startChecking()
+        const paper = paperRef.current
         await persistPaper(paper)
         const chk = await checkAnkiEditConflicts(paper.id)
         if (chk.error) {
-          showToast(`Error: ${chk.error}`, 'error')
+          showResult(`Error: ${chk.error}`, 'error')
           return
         }
         if (chk.conflicts?.length > 0) {
           setGenerateConflict(chk.conflicts)
           hasConflict = true
         }
+      } catch (e) {
+        showResult(`Adding cards to Anki failed: ${e?.message || e}`, 'error')
+        return
       } finally {
-        setBusy(false) // Must unlock here so the user can click the modal
+        stopChecking() // Must unlock here so the user can click the modal
       }
       
       if (hasConflict) return // Stop execution, wait for modal interaction
@@ -1955,7 +2000,7 @@ export default function App() {
       }
 
       // Cloze, with the keys Anki's own editor uses: Ctrl+Shift+C for the next
-      // number, with Alt for the last one again. Alt changes e.key on some
+      // number, with Alt for the same one again. Alt changes e.key on some
       // keyboards, so then the physical key counts.
       if ((e.ctrlKey || e.metaKey) && e.shiftKey
           && (/^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === 'c' : e.code === 'KeyC')
@@ -2461,7 +2506,13 @@ export default function App() {
           onClose={() => setTableDialog(null)}
         />
       )}
-      {toast && <Toast message={toast.message} type={toast.type} />}
+      {genProgress && <GenerateWheel {...genProgress} />}
+      {(toast || resultToast) && (
+        <div className="toast-stack">
+          {resultToast && <Toast message={resultToast.message} type={resultToast.type} onClose={() => setResultToast(null)} />}
+          {toast && <Toast message={toast.message} type={toast.type} />}
+        </div>
+      )}
       <TimerDonePopup />
     </div>
   )

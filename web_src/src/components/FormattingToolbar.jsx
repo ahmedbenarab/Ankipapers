@@ -36,8 +36,8 @@ const INSERTS = [
 const CARDS = [
   { action: 'basicCard', icon: ChevronsRight, title: 'Basic card (>>)', className: 'accent-green' },
   { action: 'reversibleCard', icon: ArrowLeftRight, title: 'Reversible card (<>)', className: 'accent-blue' },
-  { action: 'cloze', text: '{{}}', title: 'Cloze deletion', className: 'accent-pink' },
-  { action: 'multiCloze', text: 'c+', title: 'Cloze with the next number (Ctrl+Shift+C)', className: 'accent-pink' },
+  { action: 'sameCloze', text: 'C ØΔ', title: 'Cloze with the same number, hidden together on one card (Ctrl+Alt+Shift+C)', className: 'accent-pink fmt-btn-wide' },
+  { action: 'multiCloze', text: 'c+', title: 'Cloze with the next number, on its own card (Ctrl+Shift+C)', className: 'accent-pink' },
 ]
 
 /**

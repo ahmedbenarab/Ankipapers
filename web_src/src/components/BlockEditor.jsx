@@ -3296,27 +3296,8 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
         scheduleRestoreSelection(activeBlockInputRef, r.selStart, r.selEnd)
         return
       }
-      case 'cloze': {
-        const hasSel = selStart !== selEnd
-        if (hasSel) {
-          const r = wrapLineSegment(line, selStart, selEnd, '{{', '}}', 'cloze text')
-          const newLine = tableHead ? r.line : leadingSpaces + r.line
-          if (tableHead) lines.splice(focusedTable.start, focusedTable.end - focusedTable.start + 1, ...newLine.split('\n'))
-          else lines[focusedIndex] = storeLine(newLine)
-          onChange(lines.join('\n'))
-          scheduleRestoreSelection(activeBlockInputRef, r.selStart, r.selEnd)
-        } else {
-          line = line + ' {{cloze text}}'
-          const newLine = tableHead ? line : leadingSpaces + line
-          if (tableHead) lines.splice(focusedTable.start, focusedTable.end - focusedTable.start + 1, ...newLine.split('\n'))
-          else lines[focusedIndex] = storeLine(newLine)
-          onChange(lines.join('\n'))
-          scheduleRestoreSelection(activeBlockInputRef, line.length, line.length)
-        }
-        return
-      }
-      // The next cloze number (Ctrl+Shift+C) or the last one again
-      // (Ctrl+Alt+Shift+C). Returns a message when it can't be done.
+      // The next cloze number (Ctrl+Shift+C) or the same one again
+      // (C ØΔ, Ctrl+Alt+Shift+C). Returns a message when it can't be done.
       case 'multiCloze':
       case 'sameCloze': {
         if (codeLineMap(lines).has(focusedIndex)) return 'Code blocks can’t hold clozes'
