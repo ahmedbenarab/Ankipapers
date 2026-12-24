@@ -41,6 +41,16 @@ Your papers are **plain markdown files on your own disk**, in folders that match
 
 ## What's new
 
+**A cloze button that keeps the number.** The toolbar's `{{}}` button is now **`c=`**, next to `c+`. Select the words to hide and press one:
+- **`c=`** uses the line's highest cloze number again, so both blanks are hidden on one card: `{{c1::this}} and {{c1::that}}`.
+- **`c+`** uses the next number, so each blank gets its own card: `{{c1::this}} and {{c2::that}}`.
+- Both are also on the small toolbar over selected text, and work in the Editor and Source views. Pressing one on text that is already a cloze takes the cloze off.
+- `{{words}}` without a number still works when you type it.
+
+**A loading wheel for Add Cards to Anki.** It shows while your cards are checked, steps aside for the list of changes, then counts up as they are added: the percentage, and a line such as **Adding card 27 of 48**. Typing waits until it's done. Adding a whole folder's cards keeps its own progress bar.
+
+**Results that stay long enough to read.** What Add Cards to Anki did, or why it couldn't, now stays in the corner for 60 seconds, or until you click its **x**. Messages such as **Saved ✓** still go after 3 seconds, and no longer replace it.
+
 **Find a deck quickly.** The toolbar's deck list now shows subdecks under their decks, folded until you open them, with a search box on top. Type part of a name (`heart`, or `med heart` for Medicine › Heart), then press `Enter`. If the deck doesn't exist yet, the last row makes it. Settings → Cards → Default Deck uses the same list.
 
 **Review changes before they reach Anki.** **Add Cards to Anki** now opens a list of the cards it is about to add, change and remove: the old and new text of each change, and how many reviews each removed card has. Nothing in Anki changes until you confirm. Click a card to go to its line. Settings → Cards → Review Changes can limit it to removals or turn it off. See [Saving and generating](#saving-and-generating).
@@ -103,7 +113,7 @@ Your papers are **plain markdown files on your own disk**, in folders that match
 - **With nothing selected** it puts in an empty cloze with the cursor inside it. On text that is already a cloze, it takes the cloze off.
 - **The rest of the line is left alone:** bullets, heading marks and spaces stay outside the braces, and it won't put a cloze inside another. The `c+` (next number) and `c=` (same number) toolbar buttons work the same way.
 
-**Formatting where you're looking.** Select text in the line you're editing and a small toolbar appears right over it: bold, italic, underline, strikethrough, subscript, superscript, code, math, cloze, numbered cloze and link.
+**Formatting where you're looking.** Select text in the line you're editing and a small toolbar appears right over it: bold, italic, underline, strikethrough, subscript, superscript, code, math, both cloze buttons (`c=` and `c+`) and link.
 - **Buttons switch off as well as on:** a format that is already there is highlighted, and pressing it again takes it off. That now works for strikethrough, code, math and clozes too, here and on the main toolbar.
 - **It stays out of the way:** it goes when you type or press `Esc`, and doesn't appear in code blocks.
 
@@ -661,7 +671,7 @@ Every result is a place, not an excerpt: one row per matching line, reading `Doc
 ## Saving and generating
 
 - **Save** (`Ctrl+S`) writes the open paper. While it runs, both toolbar buttons gray out so adding cards can't start mid-save.
-- **Add Cards to Anki** (`Ctrl+G`, called Generate Cards before) saves first, then shows what it will create, change and remove. `Enter` goes ahead (when something would be removed, click the button instead) and `Escape` cancels. Cards you edited in Anki are listed apart, with the choice to keep them or use the paper's text. If nothing would change, no list opens. Adding a whole folder's cards skips this list. A wheel shows how many cards are done, and the result stays on screen for a minute, or until you close it with its x.
+- **Add Cards to Anki** (`Ctrl+G`, called Generate Cards before) saves first, then shows what it will create, change and remove. `Enter` goes ahead (when something would be removed, click the button instead) and `Escape` cancels. Cards you edited in Anki are listed apart, with the choice to keep them or use the paper's text. If nothing would change, no list opens. Adding a whole folder's cards skips this list. A wheel shows how many cards are done. The result stays on screen for 60 seconds, or until you click its **x**.
 - **Autosave** runs on a timer (interval configurable in Settings).
 - **Closing the window** waits for any in-flight save or card adding to finish, and asks whether to keep waiting if it is slow.
 
