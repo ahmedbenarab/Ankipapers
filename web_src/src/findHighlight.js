@@ -7,7 +7,7 @@ import { searchPattern } from './findReplace.js'
 
 const CAN_PAINT = typeof CSS !== 'undefined' && !!CSS.highlights && typeof Highlight !== 'undefined'
 // Things drawn on a line that aren't its text.
-const CHROME = '.card-meta-side, .heading-meta, .heading-feynman, .cloze-badge, .block-card-sep, .block-bullet, .block-num, .block-lol-caret, .block-image-size, .code-head, button, textarea'
+const CHROME = '.card-meta-side, .heading-meta, .heading-feynman, .cloze-badge, .block-card-sep, .block-bullet, .block-num, .block-lol-caret, .code-head, button, textarea'
 
 /** The text of an element with a way back to its text nodes. */
 function textOf(el, gap) {

@@ -262,8 +262,8 @@ export default function GuideWindow({ topic: topicProp = 'start', onTopicChange,
                 title="Image occlusion"
                 blurb="Hide parts of a picture and get asked what's underneath, using Anki's own Image Occlusion. It works on any picture on a line of its own."
               >
-                <Ref code="Right-click a picture" tone="key">
-                  Choose <strong>Create Image Occlusion Cards</strong>. Anki's Add window
+                <Ref code="Point at a picture" tone="key">
+                  Click <strong>Occlude</strong> on the bar that appears. Anki's Add window
                   opens with the picture already loaded and the deck set to this paper's
                   deck. Draw a box over each thing to hide, then press Add. Each box (or
                   group of boxes) becomes one card.
@@ -522,9 +522,22 @@ export default function GuideWindow({ topic: topicProp = 'start', onTopicChange,
                   a middle-click. Five tabs fit across the window; beyond that the strip
                   scrolls sideways. Your open tabs are remembered next time.
                 </Ref>
-                <Ref code="Right-click a tab" tone="key">
-                  Choose Rename to give the paper a new name right there in the tab.
-                  Enter saves it and Esc cancels. Links to the paper keep working.
+                <Ref code="Paper templates" tone="key">
+                  The new-paper box can start you from an outline: Disease, Drug,
+                  Clinical case, Lecture or Research article. To make your own,
+                  choose Save as template… from the toolbar&rsquo;s ⋯ menu. Write {'{name}'} in it
+                  where each new paper&rsquo;s name should go.
+                </Ref>
+                <Ref code="Select several papers" tone="key">
+                  In the sidebar, point at a paper and tick its box, then click the
+                  others (Shift+click takes everything in between). The bar at the
+                  bottom moves them, adds their cards to Anki, shares or deletes them,
+                  and you can drag them together. Esc ends the selection.
+                </Ref>
+                <Ref code="Rename a paper" tone="key">
+                  Double-click its tab, or press F2 for the open one. In the sidebar,
+                  point at a paper and click the pencil. Enter saves the name and Esc
+                  cancels. Links to the paper keep working.
                 </Ref>
                 <Ref code="Back / forward" tone="key">
                   The two arrows at the left of the toolbar retrace your steps through

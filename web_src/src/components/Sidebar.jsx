@@ -1,6 +1,8 @@
 import React, { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from 'react'
-import { FilePlus, FolderPlus, FileText, Folder, FolderOpen, ChevronRight, ChevronDown, Trash2, Pencil, ExternalLink, Home, X, Settings, CircleHelp, CornerUpLeft, Search, PanelLeftClose, PanelLeftOpen, CopyPlus, ListTree, BookOpen, Globe, Paperclip, Share, Tag } from 'lucide-react'
+import { Check, Coffee, Minus, FilePlus, FolderPlus, FileText, Folder, FolderOpen, ChevronRight, ChevronDown, Trash2, Pencil, ExternalLink, Home, X, Settings, CircleHelp, CornerUpLeft, Search, PanelLeftClose, PanelLeftOpen, CopyPlus, LayoutTemplate, ListTree, BookOpen, Globe, Paperclip, Share, SquareCheck, Tag } from 'lucide-react'
 import OutlinePanel from './OutlinePanel'
+import PaperSelectionBar from './PaperSelectionBar'
+import { shownPapers, papersUnder, paperRange, selectedOf } from '../paperSelection'
 
 // Hovering the rail slides the tree out; both numbers are deliberate. 260ms in
 // means crossing the rail on the way somewhere else does not open it, and
@@ -60,7 +62,7 @@ function SearchMatchBadges({ result }) {
   )
 }
 
-export default function Sidebar({ papers, folders, activePaperId, onSelectPaper, onGoToLine, onCreatePaper, onDeletePaper, onCreateFolder, onMovePaper, onMoveFolder, onSelectFolder, selectedFolder, onGoHome, onOpenSettings, onOpenGuide, onDeleteFolder, onRenameFolder, onGenerateFolder, onShareFolder, onQbankPrefix, collapsed = false, width = 260, onToggleCollapse, outline = null, outlineTitle = '', outlineCurrentLine = 0, onJumpToHeading, outlineActions, currentPaper = null, folderSources = {}, onFolderSource, onCreateWaitingChapter, showWaiting = false }) {
+export default function Sidebar({ papers, folders, activePaperId, onSelectPaper, onGoToLine, onNewPaper, onRenamePaper, onSaveTemplate, onDeletePapers, onCreateFolder, onMovePapers, onSharePapers, onGeneratePapers, onMoveFolder, onSelectFolder, selectedFolder, onGoHome, onOpenSettings, onOpenGuide, onDeleteFolder, onRenameFolder, onGenerateFolder, onShareFolder, onQbankPrefix, collapsed = false, width = 260, onToggleCollapse, outline = null, outlineTitle = '', outlineCurrentLine = 0, onJumpToHeading, outlineActions, currentPaper = null, folderSources = {}, onFolderSource, onCreateWaitingChapter, showWaiting = false }) {
   // Papers (the folder tree) or Outline (the open paper's headings).
   const [tab, setTab] = useState('papers')
   const [peeking, setPeeking] = useState(false)
@@ -194,17 +196,13 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
 
   const handleCreate = () => {
     if (!newName.trim()) return
-    if (creatingIn.type === 'paper') {
-      onCreatePaper(newName.trim(), creatingIn.parentPath)
-    } else {
-      onCreateFolder(newName.trim(), creatingIn.parentPath)
-    }
+    onCreateFolder(newName.trim(), creatingIn.parentPath)
     setNewName('')
     setCreatingIn(null)
   }
 
-  const startCreating = (type, parentPath = '') => {
-    setCreatingIn({ type, parentPath })
+  const startCreating = (parentPath = '') => {
+    setCreatingIn({ parentPath })
     setNewName('')
     if (parentPath) setExpandedFolders(prev => new Set(prev).add(parentPath))
   }
@@ -224,7 +222,53 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
     )
   })
 
-  // ─── Drag & Drop (papers + folders) ─────────────────
+  // ─── Selecting several papers ───────────────────────
+  // By their checkboxes, Ctrl+click or Shift+click. While any are selected, a
+  // click on a paper selects it too instead of opening it.
+  const [pickedIds, setPickedIds] = useState(() => new Set())
+  const [pickAnchor, setPickAnchor] = useState(null)
+  const picked = useMemo(() => new Set(papers.filter((p) => pickedIds.has(p.id)).map((p) => p.id)), [papers, pickedIds])
+  const picking = picked.size > 0
+  const stopPicking = useCallback(() => { setPickAnchor(null); setPickedIds(new Set()) }, [])
+  const setPicked = (ids, on) => {
+    const next = new Set(picked)
+    ids.forEach((id) => (on ? next.add(id) : next.delete(id)))
+    if (!next.size) setPickAnchor(null)
+    setPickedIds(next)
+  }
+  const pickPaper = (e, id) => {
+    if (e.shiftKey) {
+      const from = pickAnchor ?? activePaperId
+      setPicked(paperRange(shownPapers(folders, papersByFolder, expandedFolders), from, id), true)
+      if (pickAnchor === null) setPickAnchor(from ?? id)
+      return
+    }
+    setPickAnchor(id)
+    setPicked([id], !picked.has(id))
+  }
+  useEffect(() => {
+    if (!picking) return
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.modal-overlay, .context-menu')) return
+      if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) return
+      e.preventDefault()
+      e.stopPropagation()
+      stopPicking()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [picking, stopPicking])
+  // In the order of the list, so papers are added to Anki and shared that way.
+  const pickedPapers = papers.filter((p) => picked.has(p.id))
+    .sort((a, b) => (a.folder_path || '').localeCompare(b.folder_path || '') || a.title.localeCompare(b.title, undefined, { numeric: true }))
+
+  const checkbox = (state, label, onToggle) => (
+    <button type="button" role="checkbox" aria-checked={state === 'some' ? 'mixed' : state === 'all'} aria-label={label} title={label}
+      className={`tree-pick${state === 'none' ? '' : ' is-on'}`} draggable={false}
+      onClick={(e) => { e.stopPropagation(); onToggle(e) }}>
+      <span>{state === 'all' && <Check size={11} strokeWidth={3} />}{state === 'some' && <Minus size={11} strokeWidth={3} />}</span>
+    </button>
+  )
 
   // ─── Drag & Drop (papers + folders) ─────────────────
   const endSidebarDrag = useCallback(() => {
@@ -233,7 +277,8 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
   }, [])
 
   const handlePaperDragStart = (e, paper) => {
-    dragPayloadRef.current = { kind: 'paper', id: paper.id }
+    // A selected paper takes the others with it.
+    dragPayloadRef.current = { kind: 'paper', ids: picked.has(paper.id) ? [...picked] : [paper.id] }
     e.dataTransfer.setData(DND_MIME, JSON.stringify(dragPayloadRef.current))
     e.dataTransfer.setData('text/plain', paper.id)
     e.dataTransfer.effectAllowed = 'move'
@@ -294,9 +339,10 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
       return
     }
 
-    const paperId = payload?.kind === 'paper' ? payload.id : paperIdFallback
-    if (paperId && onMovePaper) {
-      onMovePaper(paperId, newParent)
+    const ids = payload?.kind === 'paper' ? payload.ids : [paperIdFallback].filter(Boolean)
+    if (ids.length) {
+      onMovePapers(ids, newParent)
+      if (ids.length > 1) stopPicking()
     }
     endSidebarDrag()
   }
@@ -307,7 +353,7 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
       <div className="create-inline">
         <input
           className="create-inline-input"
-          placeholder={creatingIn.type === 'paper' ? 'Paper title...' : 'Folder name...'}
+          placeholder="Folder name..."
           value={newName}
           onChange={e => setNewName(e.target.value)}
           onKeyDown={e => {
@@ -328,19 +374,24 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
   const renderPaperItem = (paper, depth = 0) => (
     <div
       key={paper.id}
-      className={`tree-item ${activePaperId === paper.id ? 'active' : ''}`}
+      className={`tree-item ${activePaperId === paper.id ? 'active' : ''} ${picked.has(paper.id) ? 'is-picked' : ''}`}
       style={{ paddingLeft: 12 + depth * 16 }}
-      onClick={() => onSelectPaper(paper.id)}
+      onClick={e => { if (picking || e.ctrlKey || e.metaKey || e.shiftKey) pickPaper(e, paper.id); else onSelectPaper(paper.id) }}
       onContextMenu={e => { e.preventDefault(); e.stopPropagation(); setContextMenu({ x: e.clientX, y: e.clientY, type: 'paper', paper }) }}
       draggable="true"
       onDragStart={e => handlePaperDragStart(e, paper)}
     >
-      <span className="tree-chevron-spacer" style={{ width: FOLDER_CHEVRON_SIZE, flexShrink: 0 }} aria-hidden />
+      {checkbox(picked.has(paper.id) ? 'all' : 'none', `Select ${paper.title}`, (e) => pickPaper(e, paper.id))}
       <FileText size={14} className="tree-icon" />
       <span className="tree-item-label">{paper.title}</span>
       {(paper.card_refs?.length || 0) > 0 && (
         <span className="tree-item-badge">{paper.card_refs.length}</span>
       )}
+      <div className="tree-item-actions" draggable={false} onClick={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}>
+        <button className="tree-action-btn" title="Rename" aria-label={`Rename ${paper.title}`} onClick={() => onRenamePaper(paper.id)}>
+          <Pencil size={12} />
+        </button>
+      </div>
     </div>
   )
 
@@ -359,6 +410,7 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
         const waiting = showWaiting ? (folderSources.waiting?.[folder.path] || []) : []
         const hasChildren = (folder.children?.length || 0) > 0 || folderPapers.length > 0 || waiting.length > 0
         const isDragOver = dragOverTarget === folder.path
+        const under = picking ? papersUnder(papers, folder.path) : []
 
         return (
           <div key={folder.path}>
@@ -383,6 +435,8 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
                   className={`tree-chevron ${isExpanded ? 'expanded' : ''}`} 
                 />
               ) : <span style={{ width: FOLDER_CHEVRON_SIZE, flexShrink: 0 }} />}
+              {picking && under.length > 0 && checkbox(selectedOf(under, picked), `Select every paper in ${folder.name}`,
+                () => setPicked(under, selectedOf(under, picked) !== 'all'))}
               {isExpanded ? <FolderOpen size={FOLDER_ICON_SIZE} className="tree-icon folder-icon active" /> : <Folder size={FOLDER_ICON_SIZE} className="tree-icon folder-icon" />}
               <span className="tree-item-label">{folder.name}</span>
               {folderSources.folders?.[folder.path] && (() => {
@@ -392,11 +446,11 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
               })()}
               <span className="tree-item-count">{folderPapers.length}</span>
               <div className="tree-item-actions" draggable={false} onClick={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}>
-                <button className="tree-action-btn" title="New paper" onClick={() => onCreatePaper('Untitled', folder.path)}>
+                <button className="tree-action-btn" title="New paper" onClick={() => onNewPaper(folder.path)}>
                   <FilePlus size={12} />
                 </button>
                 {depth + 1 < MAX_FOLDER_DEPTH && (
-                  <button className="tree-action-btn" title="New sub-folder" onClick={() => startCreating('folder', folder.path)}>
+                  <button className="tree-action-btn" title="New sub-folder" onClick={() => startCreating(folder.path)}>
                     <FolderPlus size={12} />
                   </button>
                 )}
@@ -472,11 +526,11 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
       </button>
       <div className="sidebar-rail-sep" />
       <button type="button" className="sidebar-rail-btn"
-              onClick={() => onCreatePaper('Untitled', '')} title="New paper">
+              onClick={() => onNewPaper('')} title="New paper">
         <FilePlus size={18} />
       </button>
       <button type="button" className="sidebar-rail-btn"
-              onClick={() => { onToggleCollapse?.(); startCreating('folder', '') }}
+              onClick={() => { onToggleCollapse?.(); startCreating('') }}
               title="New folder">
         <FolderPlus size={18} />
       </button>
@@ -519,11 +573,11 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
           </div>
         </div>
         <div className="sidebar-actions">
-          <button className="sidebar-btn" onClick={() => onCreatePaper('Untitled', '')}>
+          <button className="sidebar-btn" onClick={() => onNewPaper('')}>
             <FilePlus size={13} />
             <span>Paper</span>
           </button>
-          <button className="sidebar-btn" onClick={() => startCreating('folder', '')}>
+          <button className="sidebar-btn" onClick={() => startCreating('')}>
             <FolderPlus size={13} />
             <span>Folder</span>
           </button>
@@ -714,7 +768,7 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
         </>
       )}
 
-      <div className="sidebar-tree" style={tab === 'outline' ? { display: 'none' } : undefined}>
+      <div className={`sidebar-tree${picking ? ' is-picking' : ''}`} style={tab === 'outline' ? { display: 'none' } : undefined}>
         {renderFolderTree(folders)}
 
         <div
@@ -731,7 +785,13 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
         </div>
       </div>
 
-      <div className="sidebar-stats">{papers.length} papers · {totalCards} cards</div>
+      {picking && tab === 'papers' ? (
+        <PaperSelectionBar papers={pickedPapers} folders={folders} onClear={stopPicking}
+          onMove={(folder) => { onMovePapers([...picked], folder); stopPicking() }}
+          onGenerate={() => onGeneratePapers(pickedPapers.map((p) => p.id))}
+          onShare={() => onSharePapers(pickedPapers.map((p) => p.id))}
+          onDelete={() => { onDeletePapers([...picked]); stopPicking() }} />
+      ) : <div className="sidebar-stats">{papers.length} papers · {totalCards} cards</div>}
 
       <a
         className="kofi-banner"
@@ -741,7 +801,7 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
           openUrl('https://ko-fi.com/ankizium')
         }}
       >
-        <div className="kofi-icon">☕</div>
+        <Coffee className="kofi-icon" size={18} aria-hidden="true" />
         <div className="kofi-text">
           <span className="kofi-label">Support Ankizium</span>
           <span className="kofi-sub"> to further develop this project on Ko-fi</span>
@@ -753,6 +813,35 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
         <>
           <div className="context-backdrop" onClick={() => setContextMenu(null)} />
           <div className="context-menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
+            {contextMenu.type === 'paper' && (
+              <div className="context-item" onClick={() => { const p = contextMenu.paper; setContextMenu(null); onRenamePaper(p.id) }}>
+                <Pencil size={13} />
+                <span>Rename</span>
+              </div>
+            )}
+            {contextMenu.type === 'paper' && (
+              <div className="context-item" onClick={() => { const p = contextMenu.paper; setContextMenu(null); onSaveTemplate(p.id) }}>
+                <LayoutTemplate size={13} />
+                <span>Save as template…</span>
+              </div>
+            )}
+            {contextMenu.type === 'paper' && !picked.has(contextMenu.paper.id) && (
+              <div className="context-item" onClick={() => { const p = contextMenu.paper; setContextMenu(null); setPickAnchor(p.id); setPicked([p.id], true) }}>
+                <SquareCheck size={13} />
+                <span>Select</span>
+              </div>
+            )}
+            {contextMenu.type === 'folder' && papersUnder(papers, contextMenu.folder.path).length > 0 && (
+              <div className="context-item" onClick={() => {
+                const f = contextMenu.folder
+                setContextMenu(null)
+                setExpandedFolders((prev) => new Set(prev).add(f.path))
+                setPicked(papersUnder(papers, f.path), true)
+              }}>
+                <SquareCheck size={13} />
+                <span>Select its papers</span>
+              </div>
+            )}
             {contextMenu.type === 'paper' && onQbankPrefix && (
               <div className="context-item" onClick={() => {
                 const p = contextMenu.paper
@@ -765,7 +854,7 @@ export default function Sidebar({ papers, folders, activePaperId, onSelectPaper,
             )}
             {contextMenu.type === 'paper' && (
               <div className="context-item danger" onClick={() => {
-                if (confirm(`Delete "${contextMenu.paper.title}"?`)) onDeletePaper(contextMenu.paper.id)
+                if (confirm(`Delete "${contextMenu.paper.title}"?`)) onDeletePapers([contextMenu.paper.id])
                 setContextMenu(null)
               }}>
                 <Trash2 size={13} />

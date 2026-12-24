@@ -82,7 +82,7 @@ function renderLine(line, fmt, mediaDir) {
     const m = body.match(/^!\[([^\]]*)\]\(([^)]+)\)$/)
     if (m) {
       let alt = m[1], width = null
-      const wm = alt.match(/^(.+?)\|(\d+)$/)
+      const wm = alt.match(/^(.*?)\|(\d+)$/)
       if (wm) { alt = wm[1]; width = parseInt(wm[2], 10) }
       // Via the shared resolver, not by hand: a bare filename means a file in
       // Anki's collection.media folder, and getting that wrong here is what

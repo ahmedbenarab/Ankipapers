@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
 import ankipapersLogo from '../assets/ankipapers-logo.svg'
 import CardHeatmap from './CardHeatmap'
 import { Ref } from './GuideRefs'
@@ -60,12 +60,10 @@ export default function WelcomeScreen({
   papers = [],
   selectedFolder = null,
   onSelectPaper,
-  onCreatePaper,
+  onNewPaper,
   onImportMarkdown,
   onOpenGuide,
 }) {
-  const [creating, setCreating] = useState(false)
-  const [newTitle, setNewTitle] = useState('')
   const [stats, setStats] = useState(null)
 
   // Card history comes from Anki itself (see get_home_stats in gui/bridge.py).
@@ -89,13 +87,6 @@ export default function WelcomeScreen({
   const last = stats?.last_generated
   const lastPaper = last?.paper_id ? papers.find((p) => p.id === last.paper_id) : null
 
-  const handleCreate = useCallback(() => {
-    const title = newTitle.trim() || 'Untitled Paper'
-    onCreatePaper?.(title, selectedFolder || '')
-    setNewTitle('')
-    setCreating(false)
-  }, [newTitle, onCreatePaper, selectedFolder])
-
   const pct = (n) => (counts.total ? `${(n / counts.total) * 100}%` : '0%')
 
   return (
@@ -106,35 +97,16 @@ export default function WelcomeScreen({
           <img src={ankipapersLogo} alt="" className="home-hero-logo" width={52} height={52} decoding="async" />
           <div className="home-hero-text">
             <h1 className="home-hero-title">{greeting()}</h1>
-            {creating ? (
-              <div className="home-create">
-                <input
-                  className="welcome-input"
-                  autoFocus
-                  placeholder={selectedFolder ? `Title for a new paper in “${selectedFolder}”…` : 'Title for a new paper…'}
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleCreate()
-                    else if (e.key === 'Escape') { e.stopPropagation(); setCreating(false); setNewTitle('') }
-                  }}
-                />
-                <button type="button" className="welcome-btn welcome-btn-primary" onClick={handleCreate}>Create</button>
-              </div>
-            ) : (
-              <p className="home-hero-sub">Write your notes. Mark the lines worth remembering. Press Ctrl+G.</p>
-            )}
+            <p className="home-hero-sub">Write your notes. Mark the lines worth remembering. Press Ctrl+G.</p>
           </div>
-          {!creating && (
-            <div className="home-hero-actions">
-              <button type="button" className="welcome-btn welcome-btn-ghost" onClick={() => onImportMarkdown?.()}>
-                <FileInput size={15} /> Import
-              </button>
-              <button type="button" className="welcome-btn welcome-btn-primary" onClick={() => setCreating(true)}>
-                <Plus size={15} /> New paper
-              </button>
-            </div>
-          )}
+          <div className="home-hero-actions">
+            <button type="button" className="welcome-btn welcome-btn-ghost" onClick={() => onImportMarkdown?.()}>
+              <FileInput size={15} /> Import
+            </button>
+            <button type="button" className="welcome-btn welcome-btn-primary" onClick={() => onNewPaper?.(selectedFolder)}>
+              <Plus size={15} /> New paper
+            </button>
+          </div>
         </section>
 
         {/* ── Start here: the five ways to mark a line. The full guide has a

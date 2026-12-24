@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Bold, Italic, Underline, Strikethrough, Subscript, Superscript, Code, Sigma, Link2 } from 'lucide-react'
+import { ClozeCardIcon, NextClozeIcon } from './CardIcons'
 import { formatsAround, clozeWouldNest, trimSelection } from '../blockFormat'
 
 const BUTTONS = [
@@ -13,8 +14,8 @@ const BUTTONS = [
   { action: 'inlineCode', icon: Code, title: 'Inline code' },
   { action: 'math', icon: Sigma, title: 'Inline math ($...$)' },
   'sep',
-  { action: 'cloze', label: '{{}}', title: 'Hide this text (cloze)', className: 'accent-pink' },
-  { action: 'multiCloze', label: 'c+', title: 'Hide this text as the next cloze number (Ctrl+Shift+C)', className: 'accent-pink' },
+  { action: 'cloze', icon: ClozeCardIcon, title: 'Hide this text (cloze)', className: 'accent-pink' },
+  { action: 'multiCloze', icon: NextClozeIcon, title: 'Hide this text as the next cloze number (Ctrl+Shift+C)', className: 'accent-pink' },
   'sep',
   { action: 'link', icon: Link2, title: 'Link to a paper or heading' },
 ]
@@ -185,7 +186,7 @@ export default function SelectionToolbar({ inputRef, areaRef, content, onFormat,
             aria-pressed={b.action === 'link' ? undefined : on}
             onClick={() => run(b.action)}
           >
-            {Icon ? <Icon size={14} /> : <span style={{ fontSize: 11, fontWeight: 700 }}>{b.label}</span>}
+            <Icon size={b.className ? 17 : 14} />
           </button>
         )
       })}

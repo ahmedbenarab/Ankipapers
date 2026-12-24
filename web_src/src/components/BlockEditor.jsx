@@ -1,16 +1,17 @@
 import React, { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo, forwardRef, useImperativeHandle } from 'react'
-import { GripVertical, ExternalLink, ChevronDown, ChevronRight, Copy, Check, Flag, SquareDashedMousePointer, TriangleAlert } from 'lucide-react'
-import { openInBrowser, pasteImage, getClipboardText, getOcclusionCounts, createOcclusion, editOcclusion, OCCLUSIONS_CHANGED_EVENT } from '../bridge'
+import { GripVertical, ExternalLink, ChevronDown, ChevronRight, Copy, Check, Flag, TriangleAlert } from 'lucide-react'
+import { openInBrowser, pasteImage, pickImage, getClipboardText, getOcclusionCounts, createOcclusion, editOcclusion, OCCLUSIONS_CHANGED_EVENT } from '../bridge'
 import WeakSpotHover from './WeakSpotHover'
 import DraftGroup from './DraftGroup'
 import SlashMenu from './SlashMenu'
 import SelectionToolbar from './SelectionToolbar'
+import Picture from './Picture'
+import { readPicture, changePicture } from '../pictures'
 import { slashQuery, filterSlash, insertSlash } from '../slashMenu'
 import { linkQuery, linkEnd, linkPhrase, linkChoices } from '../linkTyping'
 import { buildCardRefIndex, resolveNoteIdFromIndex } from '../crossLink'
 import {
   formatInlineRaw,
-  resolveMediaSrc,
   getBlockType,
   parseTableRow,
   isTableSeparatorRow,
@@ -319,11 +320,8 @@ function LinkPreview({ url }) {
 
 // The media-folder file an image line shows, or null for a web or data
 // picture (only files in Anki's media folder can be occluded).
-const IMAGE_LINE_RE = /^!\[([^\]]*)\]\(([^)]+)\)$/
 function mediaImageName(line) {
-  const m = stripApBlockId(line || '').trim().match(IMAGE_LINE_RE)
-  if (!m) return null
-  const src = m[2].trim()
+  const src = readPicture(line)?.src
   if (!src || /^(https?:|data:|file:|blob:|\/)/i.test(src) || src.includes('/') || src.includes('\\')) return null
   return src
 }
@@ -448,7 +446,7 @@ function ListSeg({ count }) {
   )
 }
 
-function RenderBlockInner({ line, type, mediaDir, onResize, onTableResize, noteId, weakStatus, weakLapses, occlusionCards = 0, onOpenOcclusion, onCreateOcclusion, ankiFlag = 0, suspendedCards = 0, cardCount = 0, headCards = 0, headSus = '', feynmanScore = null, feynmanTip: fTip = '', showType = true, listCount = 0 }) {
+function RenderBlockInner({ line, type, mediaDir, captioning, onPictureAction, onTableResize, noteId, weakStatus, weakLapses, occlusionCards = 0, ankiFlag = 0, suspendedCards = 0, cardCount = 0, headCards = 0, headSus = '', feynmanScore = null, feynmanTip: fTip = '', showType = true, listCount = 0 }) {
   const isCard = type === 'basic' || type === 'reversible' || type === 'cloze'
   const raw = stripApBlockId(line).trim()
   const noHeading = (isCard || listCount > 0) && NH_RE.test(raw)
@@ -510,57 +508,11 @@ function RenderBlockInner({ line, type, mediaDir, onResize, onTableResize, noteI
   }
 
   if (type === 'image') {
-    // Support ![alt|width](src) syntax (use raw line so filenames stay intact)
-    const m = stripApBlockId(line).trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/)
-    if (m) {
-      let altText = m[1]
-      let width = null
-      // Parse width from alt: ![alt|300](src)
-      const widthMatch = altText.match(/^(.+?)\|(\d+)$/)
-      if (widthMatch) {
-        altText = widthMatch[1]
-        width = parseInt(widthMatch[2])
-      }
-      const src = resolveMediaSrc(m[2], mediaDir)
-      const imgStyle = { maxWidth: width ? `${width}px` : '400px' }
-      // Only pictures in Anki's media folder can be occluded.
-      const occludable = !!onCreateOcclusion && !!mediaImageName(line)
+    const picture = readPicture(line)
+    if (picture) {
       return (
-        <div className="block-image">
-          <span className="block-image-frame">
-            <img src={src} alt={altText} style={imgStyle} />
-            {occludable && (
-              <button
-                type="button"
-                className="io-create"
-                title="Create image occlusion cards from this picture"
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={(e) => { e.preventDefault(); e.stopPropagation(); onCreateOcclusion(m[2].trim()) }}
-              >
-                <SquareDashedMousePointer size={14} />
-                <span>Occlude</span>
-              </button>
-            )}
-            {occlusionCards > 0 && (
-              <button
-                type="button"
-                className="io-badge"
-                title={`${occlusionCards} image occlusion card${occlusionCards === 1 ? '' : 's'}. Click to edit them in Anki.`}
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={(e) => { e.preventDefault(); e.stopPropagation(); onOpenOcclusion?.(m[2].trim()) }}
-              >
-                {occlusionCards}
-              </button>
-            )}
-          </span>
-          {altText && <div className="block-image-caption">{altText}{width && <span className="block-image-size"> · {width}px</span>}</div>}
-          <div className="block-image-resize">
-            <button className="resize-btn" onClick={() => onResize?.('150')}>S</button>
-            <button className="resize-btn" onClick={() => onResize?.('300')}>M</button>
-            <button className="resize-btn" onClick={() => onResize?.('500')}>L</button>
-            <button className="resize-btn" onClick={() => onResize?.('')}>Full</button>
-          </div>
-        </div>
+        <Picture picture={picture} mediaDir={mediaDir} canOcclude={!!mediaImageName(line)}
+          occlusionCards={occlusionCards} captioning={captioning} onAction={onPictureAction} />
       )
     }
   }
@@ -686,6 +638,7 @@ function BlockContextMenu({
   menuRef,
   onClose,
   onEdit,
+  editLabel,
   onCopy,
   onPasteBlocks,
   onPastePlain,
@@ -757,7 +710,7 @@ function BlockContextMenu({
         disabled={multi}
         onClick={onEdit}
       >
-        Edit block
+        {editLabel}
       </button>
       {createLinkHint !== null && (
         <button
@@ -920,7 +873,9 @@ const Block = React.memo(function Block({
   onChange,
   onKeyDown,
   mediaDir,
-  onImageResize,
+  isPicture = false,
+  captioning = false,
+  onPictureAction,
   onTableResize,
   noteId,
   onDragStart,
@@ -942,7 +897,6 @@ const Block = React.memo(function Block({
   codeInfo = null,
   codeActive = false,
   occlusionCards = 0,
-  onOpenOcclusion,
   ankiFlag = 0,
   suspendedCards = 0,
   cardCount = 0,
@@ -951,7 +905,6 @@ const Block = React.memo(function Block({
   feynmanScore = null,
   feynmanTip: feynmanTipText = '',
   showType = true,
-  onCreateOcclusion,
 }) {
   const inputRef = useRef(null)
 
@@ -963,25 +916,26 @@ const Block = React.memo(function Block({
     return () => {
       if (activeBlockInputRef && activeBlockInputRef.current === el) activeBlockInputRef.current = null
     }
-  }, [focused, activeBlockInputRef])
+  }, [focused, isPicture, activeBlockInputRef])
 
   useEffect(() => {
     if (focused && inputRef.current) {
-      inputRef.current.focus()
+      inputRef.current.focus({ preventScroll: isPicture })
       // Put the cursor where the editor asked for it (Enter, Backspace), else
       // at the end.
       const len = inputRef.current.value.length
+      if (isPicture) inputRef.current.closest('.block').scrollIntoView({ block: 'nearest' })
       const want = focusCaretRef?.current
       if (focusCaretRef) focusCaretRef.current = null
       const at = want == null ? len : Math.max(0, Math.min(want, len))
       inputRef.current.setSelectionRange(at, at)
     }
-  }, [focused, focusCaretRef])
+  }, [focused, isPicture, focusCaretRef])
 
   useLayoutEffect(() => {
-    if (!focused) return
+    if (!focused || isPicture) return
     syncBlockTextareaHeight(inputRef.current)
-  }, [focused, line])
+  }, [focused, isPicture, line])
 
   const rawDisplay = stripApBlockId(line)
   const spacesMatch = type !== 'table' ? rawDisplay.match(/^[ \t]*/) : null
@@ -999,7 +953,7 @@ const Block = React.memo(function Block({
       className={`block-row ${dropWhere ? `drop-${dropWhere}` : ''} ${isSelected && !focused ? 'block-row-selected' : ''} ${isRevealed ? 'block-row-revealed' : ''} ${weakStatus ? `block-row-${weakStatus}` : ''} ${codeInfo ? `block-row-code block-row-${type}${codeActive ? ' block-row-code-active' : ''}` : ''}`}
       style={{ marginLeft: indentPx }}
       data-block-id={blockId}
-      draggable={!focused}
+      draggable={(!focused || isPicture) && !captioning}
       onClick={(e) => {
         // [[...]] paper links are retired ([[...]] is a card tag, not a link to a paper (2026-10-24)):
         // const zettelEl = e.target.closest('.block-zettel-link')
@@ -1060,9 +1014,17 @@ const Block = React.memo(function Block({
       {/* Keeps the gap where an outliner dot used to mark plain and empty
           lines; the line numbers do that job now, so the text stays put. */}
       <div className="block-bullet-indicator" />
-      <div className={`block type-${type} ${focused ? 'block-editing' : ''} ${focused && isSelected ? 'block-editing-selected' : ''}`}>
-        {focused ? (
+      <div className={`block type-${type} ${focused ? (isPicture ? 'is-picture-selected' : 'block-editing') : ''} ${focused && !isPicture && isSelected ? 'block-editing-selected' : ''}`}>
+        {/* A selected picture stays a picture: this only takes the keyboard. */}
+        {focused && isPicture && (
+          <textarea ref={inputRef} className="picture-keys" aria-label="Picture. Enter adds a line below, Delete removes it."
+            readOnly value="" tabIndex={-1} onKeyDown={(e) => onKeyDown(e, blockId)}
+            onCopy={(e) => { e.preventDefault(); e.clipboardData.setData('text/plain', actualText) }}
+            onCut={(e) => { e.preventDefault(); e.clipboardData.setData('text/plain', actualText); onPictureAction(blockId, 'delete') }} />
+        )}
+        {focused && !isPicture ? (
           <textarea
+            key="text"
             ref={inputRef}
             className={`block-input block-input-textarea${codeInfo ? ' block-input-code' : ''}${type === 'heading' ? ` block-input-h${actualText.match(/^\s*(#*)/)[1].length}` : ''}`}
             style={codeSplit ? { paddingLeft: `calc(8px + ${codeSplit.depth * codeInfo.step}ch)` } : undefined}
@@ -1103,7 +1065,7 @@ const Block = React.memo(function Block({
         ) : codeInfo ? (
           <CodeRow type={type} info={codeInfo} active={codeActive} text={actualText} depth={codeSplit ? codeSplit.depth : 0} />
         ) : (
-          <RenderBlock line={stripLineMarks(actualText)} type={type} mediaDir={mediaDir} onResize={(w) => onImageResize(blockId, w)} onTableResize={(sz) => onTableResize?.(blockId, sz)} noteId={noteId} weakStatus={weakStatus} weakLapses={weakLapses} occlusionCards={occlusionCards} onOpenOcclusion={onOpenOcclusion} onCreateOcclusion={onCreateOcclusion} ankiFlag={ankiFlag} suspendedCards={suspendedCards} cardCount={cardCount} headCards={headCards} headSus={headSus} feynmanScore={feynmanScore} feynmanTip={feynmanTipText} showType={showType} listCount={listCount} listNoteId={listNoteId} listSummary={listSummary} />
+          <RenderBlock line={stripLineMarks(actualText)} type={type} mediaDir={mediaDir} captioning={captioning} onPictureAction={(name, value) => onPictureAction(blockId, name, value)} onTableResize={(sz) => onTableResize?.(blockId, sz)} noteId={noteId} weakStatus={weakStatus} weakLapses={weakLapses} occlusionCards={occlusionCards} ankiFlag={ankiFlag} suspendedCards={suspendedCards} cardCount={cardCount} headCards={headCards} headSus={headSus} feynmanScore={feynmanScore} feynmanTip={feynmanTipText} showType={showType} listCount={listCount} listNoteId={listNoteId} listSummary={listSummary} />
         )}
         {foldedText && (
           <button type="button" className="block-folded" title="Show the lines folded under this one" onClick={(e) => onToggleCollapse(e, blockKey)}>
@@ -1137,7 +1099,7 @@ function draftPlacement(lines, at) {
 }
 
 // ─── Block Editor ───────────────────────────────────
-const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, onChange, onCardCountChange, settings, mediaDir, cardRefs, onTableEditRequest, onGoToSource, onOpenDocLink, onRequestCreateLink, onNotify, papers = [], textReplacements = null, onHistoryCheckpoint, noteStats = null, weakOnly = false, onUnsuspendNote, onVisibleLineChange, draftGroup = null, onRequestDraft, onDraftAccept, onDraftDiscard, onDraftRedo, onDraftEdit, onDraftRedraft, onDraftCancel, onOpenAiSettings, feynmanTopic = null, onInsertAction, onLinkTarget }, ref) {
+const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, onChange, onCardCountChange, settings, mediaDir, cardRefs, onTableEditRequest, onGoToSource, onOpenDocLink, onRequestCreateLink, onNotify, papers = [], textReplacements = null, onHistoryCheckpoint, noteStats = null, weakOnly = false, onUnsuspendNote, onVisibleLineChange, draftGroup = null, onRequestDraft, onDraftAccept, onDraftDiscard, onDraftRedo, onDraftEdit, onDraftRedraft, onDraftCancel, onOpenAiSettings, feynmanTopic = null, onInsertAction, onLinkTarget, onShowSource }, ref) {
   const [focusedIndex, setFocusedIndex] = useState(null)
   const [selectedIndices, setSelectedIndices] = useState(() => new Set())
   const [selectionAnchor, setSelectionAnchor] = useState(null)
@@ -1649,6 +1611,7 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
     const index = idToIndexRef.current.get(blockId)
     if (index === undefined) return
     const lines = contentRef.current.split('\n')
+    setTypedId(blockId)
     const opening = slashQuery(stripApBlockId(newValue).trimStart()) !== null
     const wasEmpty = !stripApBlockId(lines[index]).trim()
     const inCode = opening && codeLineMap(lines).has(index)
@@ -1714,26 +1677,66 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
     setFocusedIndex(targetIndex)
   }, [])
 
-  const handleImageResize = useCallback((blockId, newWidth) => {
-    const index = idToIndexRef.current.get(blockId)
-    if (index === undefined) return
+  // ── Pictures ────────────────────────────────────────────────────────────
+  // A picture on its own line is always drawn, never shown as Markdown (that
+  // is what Source view is for): clicking it selects it. The one exception is
+  // a line whose ![...](...) is being typed, until the cursor leaves it.
+  const [typedId, setTypedId] = useState(null)
+  const typedIdRef = useRef(typedId)
+  typedIdRef.current = typedId
+  useEffect(() => { setTypedId(null) }, [focusedIndex])
+  const [captionId, setCaptionId] = useState(null)
+  /** Is the line being edited a selected picture? */
+  const isPictureLine = useCallback((index) => {
+    const b = blocksRef.current[index]
+    return !!b && !b.code && b.id !== typedIdRef.current && !!readPicture(b.line)
+  }, [])
+
+  const insertBelowPicture = useCallback((index, text) => {
     const lines = contentRef.current.split('\n')
-    const line = lines[index]
-    // Parse existing image syntax
-    const m = line.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/)
-    if (!m) return
-    let alt = m[1]
-    const src = m[2]
-    // Remove existing width from alt
-    alt = alt.replace(/\|\d+$/, '')
-    // Build new line
-    if (newWidth) {
-      lines[index] = `![${alt}|${newWidth}](${src})`
-    } else {
-      lines[index] = `![${alt}](${src})`
-    }
+    const { indent } = readPicture(lines[index]) || { indent: '' }
+    const added = text.split('\n').map((l) => indent + l)
+    lines.splice(index + 1, 0, ...added)
     onChange(lines.join('\n'))
+    setTimeout(() => setFocusedIndex(index + added.length), 10)
   }, [onChange])
+
+  /** Delete the picture; the line that takes its place gets the cursor. */
+  const deletePicture = useCallback((index, moveOn) => {
+    const { lines } = deleteLines([index])
+    setFocusedIndex(moveOn && index < lines.length ? index : null)
+    if (moveOn) focusCaretRef.current = 0
+  }, [deleteLines])
+
+  const pictureActionRef = useRef(null)
+  pictureActionRef.current = async (blockId, name, value) => {
+    const index = idToIndexRef.current.get(blockId)
+    const picture = readPicture(contentRef.current.split('\n')[index])
+    if (!picture) return
+    const change = (what) => {
+      const lines = contentRef.current.split('\n')
+      const at = idToIndexRef.current.get(blockId) // it can move while a file is being chosen
+      const line = at === undefined ? '' : changePicture(lines[at], what)
+      if (at === undefined || line === lines[at]) return
+      onHistoryCheckpointRef.current?.()
+      lines[at] = line
+      onChange(lines.join('\n'))
+    }
+    if (name === 'size') change({ width: value })
+    else if (name === 'editCaption') setCaptionId(blockId)
+    else if (name === 'caption') {
+      setCaptionId(null)
+      if (value !== null) change({ caption: value })
+    } else if (name === 'replace') {
+      const r = await pickImage()
+      if (r?.error) notifyRef.current?.(r.error, 'error')
+      else if (r?.filename) change({ src: r.filename })
+    } else if (name === 'source') onShowSource?.(index)
+    else if (name === 'delete') deletePicture(index, false)
+    else if (name === 'occlude') createOcclusionFor(picture.src)
+    else if (name === 'openOcclusion') openOcclusion(picture.src)
+  }
+  const handlePictureAction = useCallback((...args) => { pictureActionRef.current(...args) }, [])
 
   /** Write a table's width setting onto its header row. */
   const handleTableResize = useCallback((blockId, size) => {
@@ -1780,6 +1783,17 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
     const codeSplitK = codeRole === 'line' ? splitCodeLine(currentDisplay, codeFi) : null
     const leadingSpaces = codeSplitK ? codeSplitK.prefix : (currentSpacesMatch ? currentSpacesMatch[0] : '')
     const actualText = currentDisplay.slice(leadingSpaces.length)
+
+    // A selected picture: Enter opens a line under it, Delete and Backspace
+    // remove it. The arrows, Tab and Alt+arrows work as on any line.
+    if (!codeRole && isPictureLine(index) && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      if (e.key === 'Enter') { e.preventDefault(); insertBelowPicture(index, ''); return }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault()
+        if (!e.repeat) deletePicture(index, true)
+        return
+      }
+    }
 
     // The keys of the "/" menu or the [[ one, while it is open.
     const menu = slashRef.current || linkingRef.current
@@ -2306,7 +2320,7 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
       }
       onChange(lines.join('\n'))
     }
-  }, [onChange, applyLines, moveLines])
+  }, [onChange, applyLines, moveLines, isPictureLine, insertBelowPicture, deletePicture])
 
   // Dragging. The dragged lines are kept here rather than read back from the
   // drop, so text dragged in from elsewhere is never mistaken for a line.
@@ -2640,10 +2654,11 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
     const idx = sel[0]
     const lines = content.split('\n')
     const b = findTableBounds(lines, idx)
-    setFocusedIndex(b ? b.start : idx)
+    if (isPictureLine(idx)) setCaptionId(blocksRef.current[idx].id)
+    else setFocusedIndex(b ? b.start : idx)
     setSelectedIndices(new Set())
     closeBlockMenu()
-  }, [blockMenu, closeBlockMenu, content])
+  }, [blockMenu, closeBlockMenu, content, isPictureLine])
 
   const editTableAtMenu = useCallback(() => {
     const sel = blockMenu?.selection
@@ -2841,9 +2856,10 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
     }
     const flat = normalizePastedText(text)
     if (!flat) return
-    if (target) insertFlatTextAtCursor(flat, target)
+    if (target && isPictureLine(target.index)) insertBelowPicture(target.index, flat)
+    else if (target) insertFlatTextAtCursor(flat, target)
     else if (blocks && blocks.length) pasteLinesBelow(flat, blocks)
-  }, [readClipboardText, insertFlatTextAtCursor, pasteLinesBelow])
+  }, [readClipboardText, insertFlatTextAtCursor, pasteLinesBelow, isPictureLine, insertBelowPicture])
 
   // ── Shift+Ctrl/Cmd+V — paste as plain text, flattened onto one line ──────
   //
@@ -3076,11 +3092,22 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
 
   const handlePaste = useCallback(async (e) => {
     const items = Array.from((e.clipboardData ?? e.nativeEvent?.clipboardData)?.items ?? [])
+    // On a selected picture, what is pasted goes under it.
+    if (focusedIndex !== null && isPictureLine(focusedIndex)) {
+      e.preventDefault()
+      if (consumePlainPasteGuard()) return
+      const text = (e.clipboardData ?? e.nativeEvent?.clipboardData)?.getData('text/plain') ?? ''
+      const pasted = items.some((i) => i.type.startsWith('image')) ? (await pasteImage())?.markdown
+        : arrowsFromSpaces(text.replace(/\r\n?/g, '\n').replace(/\n+$/, ''))
+      if (pasted) insertBelowPicture(focusedIndex, pasted)
+      return
+    }
     for (let item of items) {
       if (item.type.indexOf('image') !== -1) {
         e.preventDefault()
         const result = await pasteImage()
         if (result.markdown) {
+          setTypedId(null) // draw it straight away
           const lines = content.split('\n')
           if (focusedIndex !== null) {
             const tableBounds = findTableBounds(lines, focusedIndex)
@@ -3213,10 +3240,10 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
       setFocusedIndex(newFocusIndex)
       scheduleRestoreSelection(activeBlockInputRef, newCursorPos, newCursorPos)
     }, 10)
-  }, [content, onChange, focusedIndex, consumePlainPasteGuard])
+  }, [content, onChange, focusedIndex, consumePlainPasteGuard, isPictureLine, insertBelowPicture])
 
   // Apply formatting to focused block
-  const applyFormat = useCallback((action, extra) => {
+  const formatAt = useCallback((content, focusedIndex, action, extra) => {
     if (focusedIndex === null) {
       // No block has been focused yet (e.g. image inserted before clicking
       // into the editor) — fall back to appending at the end instead of
@@ -3430,6 +3457,7 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
       case 'reversibleCard': line = 'Term <> Definition'; break
       case 'insertImageMd':
         if (extra) {
+          setTypedId(null) // draw it straight away
           const before = line.slice(0, selStart)
           const after = line.slice(selEnd)
           line = before + extra + after
@@ -3456,7 +3484,22 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
     else lines[focusedIndex] = storeLine(leadingSpaces + line)
     onChange(lines.join('\n'))
     scheduleRestoreSelection(activeBlockInputRef, line.length, line.length)
-  }, [content, onChange, focusedIndex, applyLines])
+  }, [onChange, applyLines])
+
+  /** Format the line being edited. A selected picture isn't text: what can be
+   *  inserted goes on a line under it. */
+  const applyFormat = useCallback((action, extra) => {
+    if (focusedIndex === null || !isPictureLine(focusedIndex)) return formatAt(content, focusedIndex, action, extra)
+    if (/^(bold|italic|underline|strikethrough|subscript|superscript|inlineCode|math|cloze|multiCloze|sameCloze)$/.test(action)) {
+      return 'A picture is selected. Click a line of text to format it.'
+    }
+    // These already add their own lines under the current one.
+    if (/^(insertTable|tableApply|tableAddRow|tableAddColumn|hr|codeBlock)$/.test(action)) return formatAt(content, focusedIndex, action, extra)
+    const lines = content.split('\n')
+    lines.splice(focusedIndex + 1, 0, readPicture(lines[focusedIndex]).indent)
+    formatAt(lines.join('\n'), focusedIndex + 1, action, extra)
+    setFocusedIndex(focusedIndex + 1)
+  }, [content, focusedIndex, formatAt, isPictureLine])
 
   // Expose applyFormat via ref
   useImperativeHandle(ref, () => ({
@@ -3828,7 +3871,9 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
                 onChange={handleBlockChange}
                 onKeyDown={handleKeyDown}
                 mediaDir={mediaDir}
-                onImageResize={handleImageResize}
+                isPicture={displayType === 'image' && !b.code && b.id !== typedId && !!readPicture(b.line)}
+                captioning={captionId === b.id}
+                onPictureAction={handlePictureAction}
                 onTableResize={handleTableResize}
                 noteId={isCard ? b.noteId : isItem ? b.list.noteId : null}
                 onDragStart={handleDragStart}
@@ -3848,7 +3893,6 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
                 weakStatus={weak?.status || null}
                 weakLapses={weak?.lapses || 0}
                 occlusionCards={displayType === 'image' ? (occlusions[mediaImageName(displayLine)]?.cards || 0) : 0}
-                onOpenOcclusion={openOcclusion}
                 ankiFlag={cardFlag}
                 suspendedCards={suspendedCards}
                 cardCount={st?.cards || 0}
@@ -3860,7 +3904,6 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
                 feynmanScore={feynman ? feynman.score : null}
                 feynmanTip={feynman ? feynmanTip(feynman) : ''}
                 showType={showCardBadges}
-                onCreateOcclusion={createOcclusionFor}
                 codeInfo={b.code || null}
                 codeActive={!!b.code && focusedIndex !== null && focusedIndex >= b.code.open && focusedIndex <= b.code.close}
               />
@@ -3938,6 +3981,7 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
           menuRef={blockMenuRef}
           onClose={closeBlockMenu}
           onEdit={editBlockAtMenu}
+          editLabel={blockMenu.selection?.length === 1 && isPictureLine(blockMenu.selection[0]) ? 'Edit caption' : 'Edit block'}
           onCopy={copyBlockAtMenu}
           onPasteBlocks={pasteBlocksAtMenu}
           onPastePlain={pastePlainAtMenu}

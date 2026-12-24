@@ -11,12 +11,14 @@ import { CopyPlus, AlertTriangle, CheckCircle2 } from 'lucide-react'
  *   { phase: 'running',  folder, index, total, title }    // generating
  *   { phase: 'done',     folder, total, created, updated, deleted, flagsChanged, unflagged, keptAsCards, unknownTags, failures }
  *
+ * `folder` is null when the papers were selected in the sidebar instead.
+ *
  * While checking or running there are no buttons and clicking outside does
  * nothing: the window must stay open until every paper is written.
  */
 export default function FolderGenerateDialog({ state, onConfirm, onClose }) {
   if (!state) return null
-  const folderName = state.folder.split('/').pop()
+  const folderName = state.folder?.split('/').pop()
   const busy = state.phase === 'checking' || state.phase === 'running'
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -35,9 +37,9 @@ export default function FolderGenerateDialog({ state, onConfirm, onClose }) {
 
         {state.phase === 'confirm' && (
           <>
-            <div className="modal-title"><CopyPlus size={18} /> Add all cards in folder to Anki</div>
+            <div className="modal-title"><CopyPlus size={18} /> {folderName ? 'Add all cards in folder to Anki' : 'Add cards to Anki'}</div>
             <p className="folder-gen-text">
-              Add the cards of {plural(state.papers.length, 'paper')} in “{folderName}” to Anki
+              Add the cards of {plural(state.papers.length, folderName ? 'paper' : 'selected paper')}{folderName ? ` in “${folderName}”` : ''} to Anki
               {state.includesSubfolders ? ', including subfolders' : ''}?
             </p>
             <div className="generate-conflict-actions">
@@ -49,7 +51,7 @@ export default function FolderGenerateDialog({ state, onConfirm, onClose }) {
 
         {busy && (
           <>
-            <div className="modal-title"><CopyPlus size={18} /> Adding “{folderName}” to Anki</div>
+            <div className="modal-title"><CopyPlus size={18} /> Adding {folderName ? `“${folderName}”` : 'the selected papers'} to Anki</div>
             <p className="folder-gen-status">
               {state.phase === 'checking'
                 ? `Checking for edits in Anki… ${state.index + 1} of ${state.total}`

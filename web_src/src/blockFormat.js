@@ -351,7 +351,7 @@ export function formatInlineRaw(text, mediaDir) {
   // Images inline — must run before < > escaping
   r = r.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (match, alt, src) => {
     let width = ''
-    const wm = alt.match(/^(.+?)\|(\d+)$/)
+    const wm = alt.match(/^(.*?)\|(\d+)$/)
     if (wm) {
       alt = wm[1]
       width = ` style="max-width:${wm[2]}px"`

@@ -6,25 +6,27 @@ import { buildDeckTree, cleanDeckName, deckRows, parentsOf } from '../deckTree'
 /** Few enough decks to show them all unfolded. */
 const SHOW_ALL = 12
 
+const DECK_WORDS = { title: 'Choose a deck', search: 'Search decks…', none: 'No deck matches', create: 'New deck' }
+
 /**
  * The list under the button: a search box, then the decks as a tree. The
  * keyboard stays in the search box; the arrows move through the list.
  */
-function DeckList({ anchor, value, decks, onPick, onClose }) {
+export function DeckList({ anchor, value, decks, onPick, onClose, words = DECK_WORDS, labels = {} }) {
   const [query, setQuery] = useState('')
-  const [open, setOpen] = useState(() => new Set(decks.length <= SHOW_ALL ? decks : parentsOf(value)))
+  const [open, setOpen] = useState(() => new Set(decks.length <= SHOW_ALL ? decks : parentsOf(value || '')))
   const [searchOpen, setSearchOpen] = useState(() => new Set())
   // The highlighted deck's name; null is the best match, or the current deck.
   const [picked, setPicked] = useState(null)
   const boxRef = useRef(null)
   const listRef = useRef(null)
 
-  const names = useMemo(() => (decks.includes(value) ? decks : [...decks, value]), [decks, value])
+  const names = useMemo(() => (!value || decks.includes(value) ? decks : [...decks, value]), [decks, value])
   const tree = useMemo(() => buildDeckTree(names), [names])
   const searching = query.trim() !== ''
   const { rows, best } = useMemo(() => deckRows(tree, searching ? searchOpen : open, query), [tree, searching, searchOpen, open, query])
   const typed = cleanDeckName(query)
-  const canAdd = typed && !names.some((n) => n.toLowerCase() === typed.toLowerCase())
+  const canAdd = words.create && typed && !names.some((n) => n.toLowerCase() === typed.toLowerCase())
   const last = rows.length - 1 + (canAdd ? 1 : 0)
 
   // The "New deck" row, just after the last deck, is only ever highlighted by
@@ -84,12 +86,12 @@ function DeckList({ anchor, value, decks, onPick, onClose }) {
   return createPortal(
     <>
       <div className="context-backdrop deck-backdrop" onMouseDown={(e) => { e.preventDefault(); onClose() }} onContextMenu={(e) => { e.preventDefault(); onClose() }} />
-      <div ref={boxRef} className="context-menu deck-list" role="dialog" aria-label="Choose a deck" onKeyDown={onKeyDown}>
+      <div ref={boxRef} className="context-menu deck-list" role="dialog" aria-label={words.title} onKeyDown={onKeyDown}>
         <div className="deck-search">
           <Search size={14} aria-hidden="true" />
           <input
-            autoFocus value={query} placeholder="Search decks…" spellCheck={false}
-            role="combobox" aria-label="Search decks" aria-expanded="true" aria-controls="deck-tree"
+            autoFocus value={query} placeholder={words.search} spellCheck={false}
+            role="combobox" aria-label={words.search} aria-expanded="true" aria-controls="deck-tree"
             aria-activedescendant={active >= 0 ? `deck-row-${active}` : undefined}
             onChange={(e) => { setQuery(e.target.value); setPicked(null); setSearchOpen(new Set()) }}
           />
@@ -98,7 +100,7 @@ function DeckList({ anchor, value, decks, onPick, onClose }) {
         <div ref={listRef} id="deck-tree" className="deck-rows" role="tree" aria-label="Decks" onMouseDown={(e) => { if (e.target !== e.currentTarget) e.preventDefault() }}>
           {rows.map(({ node, depth, open: isOpen, hit }, i) => (
             <div
-              key={node.name} id={`deck-row-${i}`} role="treeitem" title={node.name.replaceAll('::', ' › ')}
+              key={node.name} id={`deck-row-${i}`} role="treeitem" title={labels[node.name] ?? node.name.replaceAll('::', ' › ')}
               aria-level={depth + 1} aria-selected={node.name === value} aria-expanded={node.children.length ? isOpen : undefined}
               className={`deck-row${i === active ? ' is-active' : ''}${node.name === value ? ' is-current' : ''}${hit ? '' : ' is-path'}`}
               style={{ paddingLeft: 4 + depth * 16 }}
@@ -110,16 +112,16 @@ function DeckList({ anchor, value, decks, onPick, onClose }) {
                   {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                 </span>
               ) : <span className="deck-fold is-empty" />}
-              <span className="deck-name">{node.label}</span>
+              <span className="deck-name">{labels[node.name] ?? node.label}</span>
               {node.name === value && <Check size={13} />}
             </div>
           ))}
-          {!rows.length && <div className="deck-none">No deck matches</div>}
+          {!rows.length && <div className="deck-none">{words.none}</div>}
           {canAdd && (
             <div id={`deck-row-${rows.length}`} role="treeitem" aria-level={1} aria-selected={false}
               className={`deck-row deck-new${active === rows.length ? ' is-active' : ''}`} onClick={() => choose(rows.length)}>
               <span className="deck-fold is-empty"><Plus size={13} /></span>
-              <span className="deck-name">New deck “{typed.replaceAll('::', ' › ')}”</span>
+              <span className="deck-name">{words.create} “{typed.replaceAll('::', ' › ')}”</span>
             </div>
           )}
         </div>

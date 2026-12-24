@@ -93,8 +93,18 @@ export async function loadPaper(id) {
 export async function savePaper(data) {
   return call('save_paper', { paper: data });
 }
-export async function createPaper(title, folderPath = '') {
-  return call('create_paper', { title, folder_path: folderPath });
+export async function createPaper(title, folderPath = '', templateId = '') {
+  return call('create_paper', { title, folder_path: folderPath, template_id: templateId });
+}
+// What a new paper can start from (core/templates.py).
+export async function getTemplates() {
+  return call('get_templates');
+}
+export async function saveTemplate(template) {
+  return call('save_template', template);
+}
+export async function deleteTemplate(id) {
+  return call('delete_template', { template_id: id });
 }
 export async function deletePaper(id) {
   return call('delete_paper', { paper_id: id });
@@ -251,6 +261,9 @@ export async function openUrl(url) {
 export async function sharePaper(paperId) {
   return call('share_paper', { paper_id: paperId });
 }
+export async function sharePapers(paperIds) {
+  return call('share_papers', { paper_ids: paperIds });
+}
 export async function shareFolder(folderPath) {
   return call('share_folder', { folder_path: folderPath });
 }
@@ -323,6 +336,10 @@ export async function openSourceAtLocation(linkData) {
 // Table shape: { [name]: (args) => value }, mirroring the real dispatch dict
 // in gui/bridge.py so `call(name, args)` can use either transparently.
 function createMockBridge() {
+  let templates = [
+    { id: 'disease', name: 'Disease', own: false, content: '## Definition\nWhat is {name}? >>\n\n## Causes\nCauses of {name}\n    +\n\n## Treatment\n' },
+    { id: 'lecture', name: 'Lecture', own: false, content: '## Key ideas\n\n\n## Notes\n\n\n## Summary\n' },
+  ];
   const demo = window.__apDemo;  // set by main.jsx for ?demo=<name>
   const papers = demo?.papers || [
     {
@@ -380,9 +397,19 @@ function createMockBridge() {
       if (i >= 0) Object.assign(papers[i], paper);
       return { ok: true };
     },
-    create_paper: ({ title, folder_path }) => {
+    get_templates: () => ({ templates }),
+    save_template: ({ name, content }) => {
+      templates = [{ id: 't-' + Date.now(), name, content, own: true }, ...templates.filter(t => !(t.own && t.name === name))];
+      return { templates };
+    },
+    delete_template: ({ template_id }) => {
+      templates = templates.filter(t => t.id !== template_id);
+      return { templates };
+    },
+    create_paper: ({ title, folder_path, template_id }) => {
+      const body = (templates.find(t => t.id === template_id)?.content || '').replaceAll('{name}', title);
       const p = {
-        id: 'p-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7), title, content: `# ${title}\n\n`, deck_name: 'Default',
+        id: 'p-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7), title, content: `# ${title}\n\n${body}`, deck_name: 'Default',
         folder_path, card_refs: [], tags: [], created_at: Date.now() / 1000, modified_at: Date.now() / 1000,
       };
       papers.push(p);
@@ -485,6 +512,7 @@ function createMockBridge() {
     export_pdf_html: () => ({ canceled: true }),
     export_papers_to_disk: () => ({ root: '', written: [] }),
     share_paper: () => ({ canceled: true }),
+    share_papers: () => ({ canceled: true }),
     share_folder: () => ({ canceled: true }),
     occlusion_counts: ({ names }) => ({
       counts: Object.fromEntries((names || []).filter((n) => occlusions[n]).map((n) => [n, occlusions[n]])),
@@ -577,7 +605,7 @@ if (typeof window !== 'undefined') {
     openInBrowser, diagnoseCrosslink, moveCardsToDeck,
     searchPapers, getHomeStats, getNoteStats, unsuspendNote,
     importMarkdown, exportMarkdown, exportPdf, exportPapersToDisk,
-    getSettings, saveSettings, openUrl, setWebBrowser, getWebBrowser, sharePaper, shareFolder,
+    getSettings, saveSettings, openUrl, setWebBrowser, getWebBrowser, sharePaper, sharePapers, shareFolder,
     getTagOverrides, setTagOverrides,
     getOcclusionCounts, createOcclusion, editOcclusion,
     pickPdfFile, getPdfViewerUrl, getPdfUrl, extractPdfText, extractWebText,

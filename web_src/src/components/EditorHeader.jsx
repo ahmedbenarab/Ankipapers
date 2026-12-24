@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Pencil, Eye, FileInput, FileText, Link2, ChevronLeft, ChevronRight, Sparkles, MessageCircle, Paperclip, BookOpen, Globe, Share, Search, Maximize2, MoreHorizontal, PanelRight, WalletCards } from 'lucide-react'
+import { LayoutTemplate, Pencil, Eye, FileInput, FileText, Link2, ChevronLeft, ChevronRight, Sparkles, MessageCircle, Paperclip, BookOpen, Globe, Share, Search, Maximize2, MoreHorizontal, PanelRight, WalletCards } from 'lucide-react'
 import FormattingButtons from './FormattingToolbar'
 import ToolbarMenu from './ToolbarMenu'
 import DeckPicker from './DeckPicker'
@@ -63,9 +63,8 @@ function useFit(barRef, timerRef, contents) {
 
 // The one toolbar under the tabs. Left: back/forward, the paper's deck, the
 // timer. Middle: writing tools and card marks. Right: view, find, the panels,
-// and a menu for import and export. The paper is renamed from its tab
-// (right-click → Rename), not from here.
-export default function EditorHeader({ canBack, canForward, onBack, onForward, deckName, decks, onDecksOpen, viewMode, showSourcePanel, showLinksPanel, showCardPreview = false, onToggleCardPreview, onFormat, onDeckChange, onViewChange, onToggleSource, onToggleLinks, onExportPdf, onExportMarkdown, onImportMarkdown, onShare, aiEnabled = true, onDraftCards, showAskPanel, onToggleAsk, showWebBrowser = false, onToggleWebBrowser, sourceCount = 0, scrollable = false, chapterBar = null, showFeynman = false, onToggleFeynman = null, findOpen = false, onToggleFind, onFocusMode }) {
+// and a menu for renaming, import and export.
+export default function EditorHeader({ canBack, canForward, onBack, onForward, deckName, decks, onDecksOpen, viewMode, showSourcePanel, showLinksPanel, showCardPreview = false, onToggleCardPreview, onFormat, onDeckChange, onViewChange, onToggleSource, onToggleLinks, onExportPdf, onExportMarkdown, onImportMarkdown, onShare, onRename, onSaveTemplate, aiEnabled = true, onDraftCards, showAskPanel, onToggleAsk, showWebBrowser = false, onToggleWebBrowser, sourceCount = 0, scrollable = false, chapterBar = null, showFeynman = false, onToggleFeynman = null, findOpen = false, onToggleFind, onFocusMode }) {
   // Settings → Toolbar → Scroll sideways: one row that scrolls instead of
   // wrapping. A mouse wheel scrolls it too, like the tab strip.
   const barRef = useRef(null)
@@ -102,6 +101,8 @@ export default function EditorHeader({ canBack, canForward, onBack, onForward, d
   const more = [
     // The button goes in here when the toolbar is at its narrowest.
     ...(level >= 3 ? [{ icon: Maximize2, label: 'Focus mode', keys: 'Ctrl+Shift+F', run: onFocusMode }, 'sep'] : []),
+    { icon: Pencil, label: 'Rename paper…', keys: 'F2', run: onRename },
+    { icon: LayoutTemplate, label: 'Save as template…', run: onSaveTemplate }, 'sep',
     { icon: FileInput, label: 'Import Markdown or a shared paper…', run: onImportMarkdown },
     'sep',
     { icon: FileText, label: 'Export as Markdown', run: onExportMarkdown },
@@ -185,7 +186,7 @@ export default function EditorHeader({ canBack, canForward, onBack, onForward, d
         </div>
 
         <div className="tb-group">
-          <ToolbarMenu icon={MoreHorizontal} title="Import, export and share" items={more} chevron={false} />
+          <ToolbarMenu icon={MoreHorizontal} title="Rename, import, export and share" items={more} chevron={false} />
         </div>
       </div>
     </div>

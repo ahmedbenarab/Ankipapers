@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react'
 import { Minimize2 } from 'lucide-react'
 import { flushSync } from 'react-dom'
+import { useSmoothState } from './smoothly'
 import {
   initBridge, listPapers, loadPaper, savePaper, createPaper, deletePaper,
   generateCards, reviewChanges, checkAnkiEditConflicts, getDecks, createFolder, getFolders, movePaperToFolder,
   deleteFolder, renameFolder, moveFolder,
   pickImage, pasteImage, exportPdf, exportMarkdown, importMarkdown, getSettings, saveSettings as saveSettingsBridge,
   getMediaDir, getTextReplacements, convertEmphasisToTags, openInBrowser, moveCardsToDeck, saveSourceLink, loadSourceLink, openUrl,
-  getNoteStats, unsuspendNote, setWebBrowser, getWebBrowser, sharePaper, shareFolder,
+  getNoteStats, unsuspendNote, setWebBrowser, getWebBrowser, sharePaper, sharePapers, shareFolder,
 } from './bridge'
 import { buildOutline } from './outline'
 import { moveSection, dropSection, deleteSection, sectionMoves, headingWords, renameHeading } from './sectionMoves'
@@ -17,6 +18,7 @@ import Sidebar from './components/Sidebar'
 import EditorHeader from './components/EditorHeader'
 import TabBar from './components/TabBar'
 import SourceEditor from './components/SourceEditor'
+import { NewPaperDialog, RenameDialog, SaveTemplateDialog } from './components/NameDialog'
 import BlockEditor from './components/BlockEditor'
 import BottomToolbar from './components/BottomToolbar'
 import WelcomeScreen from './components/WelcomeScreen'
@@ -168,12 +170,12 @@ export default function App() {
   const [generateConflict, setGenerateConflict] = useState(null)
   const [changeReview, setChangeReview] = useState(null) // {paperId, policy, review}
   const [tableDialog, setTableDialog] = useState(null)
-  const [showSourcePanel, setShowSourcePanel] = useState(false)
+  const [showSourcePanel, setShowSourcePanel] = useSmoothState(false)
   const [sourcePanelWidth, setSourcePanelWidth] = useState(360)
   // Sidebar width and collapsed state. Both are restored from settings once
   // they load, so the layout you left behind is the one you come back to.
   const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT_WIDTH)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useSmoothState(false)
   
   // ─── UI Operation Lock ───────────────────────────
   const [isBusy, setIsBusy] = useState(false)
@@ -236,14 +238,14 @@ export default function App() {
       setOpenTabs(stored.filter((id) => known.has(id)))
       tabsLoadedRef.current = true
       if (Number.isFinite(s.sidebar_width)) setSidebarWidth(clampSidebarWidth(s.sidebar_width))
-      setSidebarCollapsed(!!s.sidebar_collapsed)
+      setSidebarCollapsed(!!s.sidebar_collapsed, { now: true })
       // Apply theme and color scheme
       document.documentElement.dataset.theme = s.editor_theme || 'dark'
       document.documentElement.dataset.scheme = s.color_scheme || 'mono'
       const md = await getMediaDir()
       setMediaDir(md.base_url || '')
     })
-  }, [])
+  }, [setSidebarCollapsed])
 
   const refreshPapers = useCallback(async () => {
     const list = await listPapers()
@@ -395,12 +397,13 @@ export default function App() {
     if (tabs[next] !== paperRef.current?.id) handleSelectPaper(tabs[next])
   }, [handleSelectPaper])
 
-  const handleCreatePaper = useCallback(async (title, folderPath = '') => {
+  const handleCreatePaper = useCallback(async (title, folderPath = '', templateId = '') => {
     // Save what's open first, as switching papers does — otherwise unsaved
     // edits (and the title shown on its tab) would be lost.
     const current = paperRef.current
     if (current) await persistPaper(await reconcileBacklinks(current))
-    const newPaper = await createPaper(title, folderPath)
+    const newPaper = await createPaper(title, folderPath, templateId)
+    if (newPaper?.error) { showToast(`Couldn't create the paper: ${newPaper.error}`, 'error'); return }
     await refreshPapers()
     addTab(newPaper.id, current?.id)
     pushNav(newPaper.id)
@@ -412,6 +415,23 @@ export default function App() {
     linkBaselineRef.current = { id: newPaper.id, content: newPaper.content }
     showToast('Paper created', 'success')
   }, [refreshPapers, addTab, persistPaper, reconcileBacklinks, pushNav, markSaved, history, handleHistoryCheckpoint])
+
+  // The box that asks for a name: { folder } for a new paper, { id, name } to
+  // rename one, { template: paper } to save one as a template.
+  const [naming, setNaming] = useState(null)
+  const closeNaming = useCallback(() => setNaming(null), [])
+  const askNewPaper = useCallback((folder = '') => setNaming({ folder: folder || '' }), [])
+  const askRename = useCallback((id) => {
+    const current = paperRef.current
+    const target = current && (!id || current.id === id) ? current : papersRef.current.find((p) => p.id === id)
+    if (target) setNaming({ id: target.id, name: target.title || '' })
+  }, [])
+
+  const askSaveTemplate = useCallback((id) => {
+    const current = paperRef.current
+    const template = current && (!id || current.id === id) ? current : papersRef.current.find((p) => p.id === id)
+    if (template) setNaming({ template })
+  }, [])
 
   // Removes a tab from the strip and returns the tab that should take its
   // place when it was the active one (the right-hand neighbor, else the
@@ -426,22 +446,30 @@ export default function App() {
     return next[at] ?? next[at - 1] ?? null
   }, [])
 
-  const handleDeletePaper = useCallback(async (id) => {
-    await deletePaper(id)
-    history.forget(id)
-    const neighbor = removeTab(id)
+  const handleDeletePapers = useCallback(async (ids) => {
+    // The open paper goes last, so the tab that takes its place is one that stays.
+    const order = [...ids].sort((a, b) => (a === activePaperId) - (b === activePaperId))
     const nav = navRef.current
-    nav.stack = nav.stack.filter((e) => e.paperId !== id)
-    nav.index = Math.min(nav.index, nav.stack.length - 1)
-    syncNav()
-    if (activePaperId === id) {
-      setPaper(null); setActivePaperId(null)
-      // The deleted paper must not be saved on the way out — that would
-      // quietly recreate it.
-      if (neighbor) await handleSelectPaper(neighbor, { skipSave: true })
+    const failed = []
+    for (const id of order) {
+      const res = await deletePaper(id)
+      if (res?.error) { failed.push(res.error); continue }
+      history.forget(id)
+      const neighbor = removeTab(id)
+      nav.stack = nav.stack.filter((e) => e.paperId !== id)
+      nav.index = Math.min(nav.index, nav.stack.length - 1)
+      syncNav()
+      if (activePaperId === id) {
+        setPaper(null); setActivePaperId(null)
+        // The deleted paper must not be saved on the way out — that would
+        // quietly recreate it.
+        if (neighbor) await handleSelectPaper(neighbor, { skipSave: true })
+      }
     }
     await refreshPapers()
-    showToast('Paper deleted', 'success')
+    const done = ids.length - failed.length
+    if (failed.length) showToast(`${failed.length} of ${ids.length} could not be deleted: ${failed[0]}`, 'error')
+    else showToast(done === 1 ? 'Paper deleted' : `${done} papers deleted`, 'success')
   }, [activePaperId, refreshPapers, removeTab, handleSelectPaper, syncNav, history])
 
   const handleCreateFolder = useCallback(async (name, parentPath = '') => {
@@ -449,12 +477,20 @@ export default function App() {
     await refreshFolders()
   }, [refreshFolders])
 
-  const handleMovePaper = useCallback(async (paperId, folderPath) => {
-    await movePaperToFolder(paperId, folderPath)
+  const handleMovePapers = useCallback(async (ids, folderPath) => {
+    const moving = ids.filter((id) => (papersRef.current.find((p) => p.id === id)?.folder_path || '') !== folderPath)
+    if (!moving.length) return
+    const failed = []
+    for (const id of moving) {
+      const res = await movePaperToFolder(id, folderPath)
+      if (res?.error) failed.push(res.error)
+      else setPaper((prev) => (prev && prev.id === id ? { ...prev, folder_path: folderPath } : prev))
+    }
     await refreshPapers()
-    if (paper && paper.id === paperId) setPaper(prev => ({ ...prev, folder_path: folderPath }))
-    showToast(`Moved to ${folderPath || 'Root'}`, 'success')
-  }, [paper, refreshPapers])
+    const where = folderPath || 'the top level'
+    if (failed.length) showToast(`${failed.length} of ${moving.length} could not be moved: ${failed[0]}`, 'error')
+    else showToast(moving.length === 1 ? `Moved to ${where}` : `Moved ${moving.length} papers to ${where}`, 'success')
+  }, [refreshPapers])
 
   // ─── Content Changes + Undo History ─────────────
   // Editors call handleHistoryCheckpoint (above) just before an edit that
@@ -513,8 +549,8 @@ export default function App() {
   const handleUndo = useCallback(() => stepHistory(-1), [stepHistory])
   const handleRedo = useCallback(() => stepHistory(1), [stepHistory])
 
-  // Rename from a tab's right-click menu. Links point at paper ids, not
-  // titles, so nothing else needs rewriting. The open paper is saved right
+  // Links point at paper ids, not titles, so they need no rewriting. A first
+  // heading that is the paper's old name follows it. The open paper is saved right
   // away (with whatever else is unsaved in it, as autosave would) so the
   // sidebar picks up the new name; any other paper is saved on its own.
   const handleRenamePaper = useCallback(async (id, newTitle) => {
@@ -525,19 +561,27 @@ export default function App() {
       ? current
       : papersRef.current.find((p) => p.id === id)
     if (!target || target.title === title) return
-    const updated = { ...target, title }
-    if (current && current.id === id) {
-      setPaper((prev) => (prev && prev.id === id ? { ...prev, title } : prev))
-      paperRef.current = { ...paperRef.current, title }
+    const isOpen = !!current && current.id === id
+    const lines = (target.content || '').split('\n')
+    const follows = !(isOpen && isBusyRef.current) && /^#\s/.test(lines[0]) && headingWords(lines[0]) === (target.title || '').trim()
+    if (follows) lines[0] = renameHeading(lines[0], title)
+    const updated = { ...target, title, content: follows ? lines.join('\n') : target.content }
+    if (isOpen) {
+      if (follows) {
+        handleHistoryCheckpoint()
+        history.push(updated.content)
+      }
+      setPaper((prev) => (prev && prev.id === id ? { ...prev, title, content: follows ? updated.content : prev.content } : prev))
+      paperRef.current = updated
       if (isBusyRef.current) return  // saved with the paper once Generate/Save finishes
     }
-    const res = await (current && current.id === id ? persistPaper(updated) : savePaper(updated))
+    const res = await (isOpen ? persistPaper(updated) : savePaper(updated))
     if (res && res.error) {
       showToast(`Rename failed: ${res.error}`, 'error')
       return
     }
     await refreshPapers()
-  }, [persistPaper, refreshPapers])
+  }, [persistPaper, refreshPapers, history, handleHistoryCheckpoint])
 
   const handleDeckChange = useCallback(async (deckName) => {
     if (!paper) return
@@ -622,10 +666,10 @@ export default function App() {
   // BlockEditor hands us the highlighted phrase; we pick a target, make sure
   // that target has a stable anchor, then let BlockEditor write the link.
   const [linkRequest, setLinkRequest] = useState(null)
-  const [showLinksPanel, setShowLinksPanel] = useState(false)
-  const [showCardPreview, setShowCardPreview] = useState(false)
-  const [showAskPanel, setShowAskPanel] = useState(false)
-  const [showFeynman, setShowFeynman] = useState(false)
+  const [showLinksPanel, setShowLinksPanel] = useSmoothState(false)
+  const [showCardPreview, setShowCardPreview] = useSmoothState(false)
+  const [showAskPanel, setShowAskPanel] = useSmoothState(false)
+  const [showFeynman, setShowFeynman] = useSmoothState(false)
   const [feynmanTopic, setFeynmanTopic] = useState(null) // heading line the Feynman panel is on
   const [showGraph, setShowGraph] = useState(false)
 
@@ -800,6 +844,12 @@ export default function App() {
     })
   }, [])
 
+  /** Source view, at this line (a picture's "Show in Source view"). */
+  const showInSource = useCallback((line) => {
+    setViewMode('source')
+    setTimeout(() => editorRef.current?.goToLine?.(line), 60)
+  }, [])
+
   const applyTableDialog = useCallback((payload) => {
     if (viewMode === 'source') {
       if (editorRef.current) editorRef.current.applyFormat('tableApply', payload)
@@ -919,6 +969,11 @@ export default function App() {
     }
   }, [paper, setBusy, persistPaper, reportShare])
 
+  const handleSharePapers = useCallback(async (ids) => {
+    if (paper) await persistPaper(paper)
+    reportShare(await sharePapers(ids), ids.length === 1 ? 'the paper' : `${ids.length} papers`)
+  }, [paper, persistPaper, reportShare])
+
   const handleShareFolder = useCallback(async (folderPath) => {
     if (paper) await persistPaper(paper)
     reportShare(await shareFolder(folderPath), `the folder “${folderPath.split('/').pop()}”`)
@@ -1028,11 +1083,10 @@ export default function App() {
   }, [persistSidebarPrefs])
 
   const toggleSidebar = useCallback(() => {
-    setSidebarCollapsed((prev) => {
-      persistSidebarPrefs({ sidebar_collapsed: !prev })
-      return !prev
-    })
-  }, [persistSidebarPrefs])
+    const collapsed = !settingsRef.current.sidebar_collapsed
+    setSidebarCollapsed(collapsed)
+    persistSidebarPrefs({ sidebar_collapsed: collapsed })
+  }, [persistSidebarPrefs, setSidebarCollapsed])
 
   // Mirror of handleSourcePanelResizeStart, dragging the other way. Below
   // SNAP the drag stops narrowing and collapses instead.
@@ -1069,7 +1123,7 @@ export default function App() {
     document.body.classList.add('is-resizing-sidebar')
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
-  }, [sidebarWidth, persistSidebarPrefs])
+  }, [sidebarWidth, persistSidebarPrefs, setSidebarCollapsed])
 
   const handleCardCountChange = useCallback((counts) => { setCardCounts(counts) }, [])
 
@@ -1368,6 +1422,14 @@ export default function App() {
     })
   }, [])
 
+  /** The same, for papers selected in the sidebar. */
+  const handleGeneratePapers = useCallback((ids) => {
+    if (isBusyRef.current) return
+    const list = ids.map((id) => papersRef.current.find((p) => p.id === id)).filter(Boolean)
+    folderGenPapersRef.current = list
+    if (list.length) setFolderGen({ phase: 'confirm', folder: null, papers: list, includesSubfolders: false })
+  }, [])
+
   const runFolderGenerate = useCallback(async (folder, policy) => {
     const list = folderGenPapersRef.current
     const totals = { created: 0, updated: 0, deleted: 0, flagsChanged: 0, unflagged: 0, keptAsCards: 0, unknownTags: 0 }
@@ -1511,7 +1573,7 @@ export default function App() {
     await refreshSources(p.id)
     selectSource(`paper::${r.source.id}`)
     setShowSourcePanel(true)
-  }, [refreshSources, selectSource])
+  }, [refreshSources, selectSource, setShowSourcePanel])
 
   const handleAttachWeb = useCallback(async (url) => {
     const p = paperRef.current
@@ -1636,7 +1698,7 @@ export default function App() {
       })
     }
     showToast('Added to your notes', 'success')
-  }, [drafts])
+  }, [drafts, setShowAskPanel])
 
   // Ask panel: put an answer into the paper, or draft cards from it.
   const answerAnchor = useCallback((lineIndex) => {
@@ -1683,7 +1745,7 @@ export default function App() {
     selectSource(key)
     setSourceJump({ key, page: page || null, url: null, quote: null, nonce: Date.now() })
     setShowSourcePanel(true)
-  }, [selectSource])
+  }, [selectSource, setShowSourcePanel])
 
   const handleGoToSource = useCallback(async ({ lineIndex }) => {
     const p = paperRef.current
@@ -1716,7 +1778,7 @@ export default function App() {
       return
     }
     if (link.source_uri) await openUrl(link.source_uri)
-  }, [sourcesList, selectSource])
+  }, [sourcesList, selectSource, setShowSourcePanel])
 
   const handleSourcePanelResizeStart = useCallback((e) => {
     e.preventDefault()
@@ -1815,7 +1877,7 @@ export default function App() {
   // ─── Focus mode ──────────────────────────────────
   // Only the page. The rest is hidden, not closed, so leaving brings the
   // sidebar, the panels and a running recording or answer back as they were.
-  const [focusMode, setFocusMode] = useState(false)
+  const [focusMode, setFocusMode] = useSmoothState(false)
   const focusModeRef = useRef(false)
   const focusAnchorRef = useRef(null)
   const pageLines = () => {
@@ -1839,7 +1901,7 @@ export default function App() {
     if (box) box.style.overflowAnchor = 'none'
     focusModeRef.current = on
     setFocusMode(on)
-  }, [])
+  }, [setFocusMode])
   useLayoutEffect(() => {
     const anchor = focusAnchorRef.current
     focusAnchorRef.current = null
@@ -1965,6 +2027,13 @@ export default function App() {
         return
       }
 
+      if (e.key === 'F2' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.defaultPrevented
+          && paperRef.current && !document.querySelector('.modal-overlay')) {
+        e.preventDefault()
+        askRename()
+        return
+      }
+
       if (e.ctrlKey && e.key === 's') { e.preventDefault(); handleSave() }
       else if (e.ctrlKey && e.key === 'g') { e.preventDefault(); handleGenerate() }
       else if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && !document.querySelector('.modal-overlay')) { e.preventDefault(); changeFocus(!focusModeRef.current) }
@@ -1996,7 +2065,7 @@ export default function App() {
       window.removeEventListener('keydown', handle)
       window.removeEventListener('mouseup', onMouse)
     }
-  }, [handleSave, handleGenerate, handleFormat, handleUndo, handleRedo, toggleSidebarOrFocus, changeFocus, togglePanel, cycleTab, goHistory, handleDraftFromEditor, openFind])
+  }, [handleSave, handleGenerate, handleFormat, handleUndo, handleRedo, toggleSidebarOrFocus, changeFocus, togglePanel, cycleTab, goHistory, handleDraftFromEditor, openFind, setShowAskPanel, setShowCardPreview, askRename])
 
   // ─── External API ───────────────────────────────
   useEffect(() => {
@@ -2064,6 +2133,8 @@ export default function App() {
       { id: 'pdf', label: 'Export as PDF', words: 'print', run: handleExportPdf },
       { id: 'markdown', label: 'Export as Markdown', words: 'md text', run: handleExportMarkdown },
       { id: 'share', label: 'Share this paper', words: 'zip send pictures', run: handleSharePaper },
+      { id: 'rename', label: 'Rename this paper', words: 'name title change edit', keys: 'F2', run: () => askRename() },
+      { id: 'template', label: 'Save this paper as a template', words: 'outline reuse', run: () => askSaveTemplate() },
       { id: 'close', label: 'Close this tab', words: 'paper', run: () => handleCloseTab(paper.id) },
       { id: 'undo', label: 'Undo', keys: 'Ctrl+Z', deep: true, run: handleUndo },
       { id: 'redo', label: 'Redo', keys: 'Ctrl+Y', deep: true, run: handleRedo },
@@ -2071,7 +2142,7 @@ export default function App() {
     ]
     return [
       ...forPaper,
-      { id: 'new', label: 'New paper', words: 'create add', run: () => handleCreatePaper('Untitled', paper?.folder_path || '') },
+      { id: 'new', label: 'New paper', words: 'create add template', run: () => askNewPaper(paper?.folder_path) },
       { id: 'import', label: 'Import Markdown or a shared paper', words: 'open file zip', run: handleImportMarkdown },
       { id: 'graph', label: 'Open the link graph', words: 'map network', run: () => setShowGraph(true) },
       { id: 'browser', label: `${showWebBrowser ? 'Hide' : 'Show'} web browser`, words: 'internet', run: toggleWebBrowser },
@@ -2093,10 +2164,10 @@ export default function App() {
       <div className="focus-hides">
       <Sidebar
         papers={papers} folders={folders} activePaperId={activePaperId}
-        onSelectPaper={handleSelectPaper} onCreatePaper={handleCreatePaper}
+        onSelectPaper={handleSelectPaper} onNewPaper={askNewPaper} onRenamePaper={askRename} onSaveTemplate={askSaveTemplate}
         onGoToLine={(id, line) => handleGoToLine(id, line, { expandAll: true })}
-        onDeletePaper={handleDeletePaper} onCreateFolder={handleCreateFolder}
-        onMovePaper={handleMovePaper}
+        onDeletePapers={handleDeletePapers} onCreateFolder={handleCreateFolder}
+        onMovePapers={handleMovePapers} onSharePapers={handleSharePapers} onGeneratePapers={handleGeneratePapers}
         onSelectFolder={setSelectedFolder} selectedFolder={selectedFolder}
         onGoHome={handleGoHome}
         onOpenSettings={() => setShowSettings(true)}
@@ -2169,6 +2240,8 @@ export default function App() {
               onExportPdf={handleExportPdf} onExportMarkdown={handleExportMarkdown}
               onImportMarkdown={handleImportMarkdown}
               onShare={handleSharePaper}
+              onRename={() => askRename()}
+              onSaveTemplate={() => askSaveTemplate()}
               aiEnabled={aiOn}
               onDraftCards={handleDraftFromEditor}
               onFocusMode={() => changeFocus(true)}
@@ -2256,6 +2329,7 @@ export default function App() {
                   feynmanTopic={feynmanOpen ? feynmanTopic : null}
                   onInsertAction={handleFormat}
                   onLinkTarget={linkTo}
+                  onShowSource={showInSource}
                 />
               )}
             </div>
@@ -2278,7 +2352,7 @@ export default function App() {
             papers={papers}
             selectedFolder={selectedFolder}
             onSelectPaper={handleSelectPaper}
-            onCreatePaper={handleCreatePaper}
+            onNewPaper={askNewPaper}
             onImportMarkdown={handleImportMarkdown}
             onOpenGuide={() => setShowGuide(true)}
           />
@@ -2442,6 +2516,11 @@ export default function App() {
           onClose={closePalette}
         />
       )}
+
+      {naming && (naming.template ? <SaveTemplateDialog paper={naming.template} onNotify={showToast} onClose={closeNaming} />
+        : naming.id ? <RenameDialog name={naming.name} onClose={closeNaming} onRename={(name) => handleRenamePaper(naming.id, name)} />
+          : <NewPaperDialog folder={naming.folder} onClose={closeNaming}
+              onCreate={(name, templateId) => handleCreatePaper(name, naming.folder, templateId)} />)}
 
       {linkRequest && (
         <LinkPicker

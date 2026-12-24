@@ -49,6 +49,11 @@ export default function TabBar({
     return (title || '').trim() || 'Untitled'
   }
 
+  const rename = (id) => {
+    setDraft(labelFor(id) === 'Untitled' ? '' : labelFor(id))
+    startEditing(id)
+  }
+
   // Enter or clicking away saves; an empty or unchanged name is ignored.
   const commitRename = () => {
     const id = editingRef.current
@@ -76,8 +81,9 @@ export default function TabBar({
             role="tab"
             aria-selected={active}
             className={`tab ${active ? 'active' : ''} ${dirty ? 'dirty' : ''}`}
-            title={dirty ? `${label} (unsaved changes)` : label}
+            title={`${label}${dirty ? ' (unsaved changes)' : ''}\nDouble-click to rename`}
             onClick={() => { if (!active && editingId !== id) onSelect(id) }}
+            onDoubleClick={(e) => { if (onRename && editingId !== id && !e.target.closest('.tab-close')) rename(id) }}
             onContextMenu={(e) => {
               if (!onRename) return
               e.preventDefault()
@@ -126,8 +132,7 @@ export default function TabBar({
             onContextMenu={(e) => { e.preventDefault(); setMenu(null) }} />
           <div className="context-menu" style={{ left: menu.x, top: menu.y }}>
             <div className="context-item" onClick={() => {
-              setDraft(labelFor(menu.id) === 'Untitled' ? '' : labelFor(menu.id))
-              startEditing(menu.id)
+              rename(menu.id)
               setMenu(null)
             }}>
               <Pencil size={13} />

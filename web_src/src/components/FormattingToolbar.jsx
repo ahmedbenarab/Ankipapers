@@ -1,6 +1,7 @@
 import React from 'react'
-import { Bold, Italic, Underline, Strikethrough, Subscript, Superscript, Code, Heading, Heading1, Heading2, Heading3, List, ListOrdered, Quote, Minus, Braces, ChevronsRight, ArrowLeftRight, Image, Plus, Sigma, Table2, Rows3, Columns3, Type } from 'lucide-react'
+import { Bold, Italic, Underline, Strikethrough, Subscript, Superscript, Code, Heading, Heading1, Heading2, Heading3, List, ListOrdered, Quote, Minus, Braces, Image, Plus, Sigma, Table2, Rows3, Columns3, Type } from 'lucide-react'
 import ToolbarMenu from './ToolbarMenu'
+import { BasicCardIcon, ReversibleCardIcon, ClozeCardIcon, NextClozeIcon } from './CardIcons'
 
 const MAIN_TEXT = [
   { action: 'bold', icon: Bold, label: 'Bold', keys: 'Ctrl+B' },
@@ -34,10 +35,10 @@ const INSERTS = [
   { action: 'hr', icon: Minus, label: 'Divider', keys: '---' },
 ]
 const CARDS = [
-  { action: 'basicCard', icon: ChevronsRight, title: 'Basic card (>>)', className: 'accent-green' },
-  { action: 'reversibleCard', icon: ArrowLeftRight, title: 'Reversible card (<>)', className: 'accent-blue' },
-  { action: 'cloze', text: '{{}}', title: 'Cloze deletion', className: 'accent-pink' },
-  { action: 'multiCloze', text: 'c+', title: 'Cloze with the next number (Ctrl+Shift+C)', className: 'accent-pink' },
+  { action: 'basicCard', icon: BasicCardIcon, title: 'Basic card (>>)', className: 'accent-green' },
+  { action: 'reversibleCard', icon: ReversibleCardIcon, title: 'Reversible card (<>)', className: 'accent-blue' },
+  { action: 'cloze', icon: ClozeCardIcon, title: 'Cloze card ({{ }})', className: 'accent-pink' },
+  { action: 'multiCloze', icon: NextClozeIcon, title: 'Cloze with the next number (Ctrl+Shift+C)', className: 'accent-pink' },
 ]
 
 /**
@@ -48,7 +49,7 @@ const CARDS = [
 export default function FormattingButtons({ onFormat, fold = 0 }) {
   const tight = fold >= 1
   const menu = (items) => items.map((it) => (it === 'sep' ? it : { ...it, run: () => onFormat(it.action) }))
-  const button = ({ action, icon: Icon, text, title, className = '' }) => (
+  const button = ({ action, icon: Icon, title, className = '' }) => (
     <button
       key={action}
       className={`fmt-btn ${className}`}
@@ -58,7 +59,7 @@ export default function FormattingButtons({ onFormat, fold = 0 }) {
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => onFormat(action)}
     >
-      {Icon ? <Icon size={16} /> : <span className="fmt-text">{text}</span>}
+      <Icon size={className ? undefined : 16} />
     </button>
   )
   return (

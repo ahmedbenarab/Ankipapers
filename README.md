@@ -41,6 +41,34 @@ Your papers are **plain markdown files on your own disk**, in folders that match
 
 ## What's new
 
+**Start a paper from a template.** The new-paper box now has a **Start from** list, with a preview of each choice.
+- **Ready to use:** Disease, Drug, Clinical case, Lecture and Research article. Some of their questions already carry the paper's name, such as "What is Asthma? >>". Nothing in them becomes a card until you write the answer.
+- **To choose with the keyboard,** type the name, press `↑` or `↓`, then `Enter`. **Blank** is always first.
+- **Your own templates:** pick **Save as template…** from the toolbar's **⋯** menu, or right-click a paper in the sidebar. Keep only its headings, or all of its text. Saving under a name you already used replaces that template.
+- **Put `{name}` in a paper you save as a template** and each new paper shows its own name there.
+- **To delete one of yours,** point at it in the list and click its **×**. Your templates sync with your Anki collection.
+
+**Select several papers at once.** Point at a paper in the sidebar and tick the box beside it.
+- **Then click the others.** While anything is selected, a click selects instead of opening. `Ctrl`+click starts a selection too, and `Shift`+click takes everything in between.
+- **A whole folder:** tick the folder's box, or right-click it → **Select its papers**. Sub-folders are included.
+- **The bar at the bottom** moves the selected papers to a folder, adds their cards to Anki, shares them as one .zip, or deletes them. You can also drag them together onto a folder.
+- **To finish**, press `Esc` or the bar's **×**.
+
+**Name a paper first, rename it anywhere.** Every **New paper** button now asks for the name before it creates the paper, instead of making one called "Untitled".
+- **To rename the open paper:** press `F2`, double-click its tab, or pick **Rename paper…** from the **⋯** menu on the toolbar.
+- **To rename any paper:** point at it in the sidebar and click the pencil, or right-click it → **Rename**.
+- **The title at the top follows:** if the paper's first line is a heading with the old name, it changes too.
+
+**Pictures stay pictures in the Editor.** Clicking a picture now selects it instead of swapping it for its Markdown, which you only see in Source view.
+- **A bar on the picture**, while you point at it or it is selected: its size, **Occlude**, its caption, replace it with another file, show it in Source view, and delete it.
+- **Captions are edited in place.** Click the caption, type, and press Enter.
+- **With a picture selected:** Enter adds a line under it, Delete removes it, and the arrows move to the lines around it. Anything you paste or insert goes under it.
+- **Fixed:** resizing a picture indented under a card moved it back to the left margin, which took it off the card.
+
+**New card icons.** The toolbar's basic, reversible, cloze and next-cloze buttons are now one set: a small card with a mark in that card type's color.
+
+**Smoother panels.** The sidebar, focus mode and the panels on the right slide open and closed instead of jumping, even on a long paper. If your computer is set to reduce motion, or your Anki is too old for these animations, they change at once as before. The Ko-fi card also matches the dark theme now.
+
 **Find a deck quickly.** The toolbar's deck list now shows subdecks under their decks, folded until you open them, with a search box on top. Type part of a name (`heart`, or `med heart` for Medicine › Heart), then press `Enter`. If the deck doesn't exist yet, the last row makes it. Settings → Cards → Default Deck uses the same list.
 
 **Review changes before they reach Anki.** **Add Cards to Anki** now opens a list of the cards it is about to add, change and remove: the old and new text of each change, and how many reviews each removed card has. Nothing in Anki changes until you confirm. Click a card to go to its line. Settings → Cards → Review Changes can limit it to removals or turn it off. See [Saving and generating](#saving-and-generating).
@@ -101,7 +129,7 @@ Your papers are **plain markdown files on your own disk**, in folders that match
 - **`Ctrl+Shift+C`** uses the next number in the line, so each cloze gets its own card.
 - **`Ctrl+Alt+Shift+C`** uses the last number again, so both are hidden on one card.
 - **With nothing selected** it puts in an empty cloze with the cursor inside it. On text that is already a cloze, it takes the cloze off.
-- **The rest of the line is left alone:** bullets, heading marks and spaces stay outside the braces, and it won't put a cloze inside another. The `c+` toolbar button works the same way.
+- **The rest of the line is left alone:** bullets, heading marks and spaces stay outside the braces, and it won't put a cloze inside another. The toolbar's card with a **+** works the same way.
 
 **Formatting where you're looking.** Select text in the line you're editing and a small toolbar appears right over it: bold, italic, underline, strikethrough, subscript, superscript, code, math, cloze, numbered cloze and link.
 - **Buttons switch off as well as on:** a format that is already there is highlighted, and pressing it again takes it off. That now works for strikethrough, code, math and clozes too, here and on the main toolbar.
@@ -188,7 +216,7 @@ Your papers are **plain markdown files on your own disk**, in folders that match
 **Generate Cards is now Add Cards to Anki.** The button that turns your card lines into Anki cards says what it does. It works exactly as before: it saves the paper, then creates, updates and removes that paper's cards. `Ctrl+G` still runs it, and a folder's right-click menu now reads **Add all cards in folder to Anki**.
 
 **Image occlusion from your pictures.**
-- **Create Image Occlusion Cards:** hover over a picture in a paper and click **Occlude** in its top-right corner, or right-click it and choose **Create Image Occlusion Cards**. Anki's Add window opens on its built-in **Image Occlusion** note type, with the picture already in the mask editor and the deck set to the paper's deck. Draw your masks and press Add. See [Image occlusion](#image-occlusion).
+- **Create Image Occlusion Cards:** hover over a picture in a paper and click **Occlude**, or right-click it and choose **Create Image Occlusion Cards**. Anki's Add window opens on its built-in **Image Occlusion** note type, with the picture already in the mask editor and the deck set to the paper's deck. Draw your masks and press Add. See [Image occlusion](#image-occlusion).
 - **A count on the picture:** once a picture has occlusion cards, a small badge in its lower-right corner shows how many. It updates by itself when you add, edit or delete them in Anki.
 - **Click the badge to edit:** it opens those notes in Anki's Browser with the masks showing. Right-click → **Edit Image Occlusion Cards** does the same.
 
@@ -501,7 +529,7 @@ In the editor, the line beside the line numbers takes the flag's color from the 
 
 Hide parts of a picture and get asked what's underneath, using Anki's own **Image Occlusion** (built into Anki 23.10 and later; no other add-on needed).
 
-1. **Hover over a picture** in a paper and click **Occlude** in its top-right corner (or right-click it and choose **Create Image Occlusion Cards**). Anki's Add window opens on the Image Occlusion note type, with the picture loaded in the mask editor and the deck set to the paper's deck.
+1. **Hover over a picture** in a paper and click **Occlude** (or right-click it and choose **Create Image Occlusion Cards**). Anki's Add window opens on the Image Occlusion note type, with the picture loaded in the mask editor and the deck set to the paper's deck.
 2. **Draw a mask** over each thing to hide, then press **Add**. Each mask (or group of masks) becomes one card.
 3. **Back in the paper**, the picture shows a small badge in its lower-right corner with the number of occlusion cards made from it. It updates as soon as you add, edit or delete them in Anki.
 4. **Click the badge** to open those notes in Anki's Browser, where the mask editor lets you move, add or remove masks. Right-click → **Edit Image Occlusion Cards** does the same.
@@ -515,7 +543,7 @@ Good to know:
 
 ### Images, formatting, and maths
 
-- `![caption](picture.jpg)` — a picture from your Anki media folder, which also appears on the card. The toolbar's picture button inserts one at the cursor, and pasting an image from the clipboard copies it into your media folder for you.
+- `![caption](picture.jpg)` — a picture from your Anki media folder, which also appears on the card. The toolbar's picture button inserts one at the cursor, and pasting an image from the clipboard copies it into your media folder for you. In the Editor, point at a picture for its size, caption, replace, source and delete buttons.
 - `**bold**`, `*italic*`, `~~strikethrough~~`, `` `code` `` all work inline, in the editor and on the card.
 - `$x^2$` and `$$\int_a^b f(x)\,dx$$` become Anki's MathJax on the generated note.
 - Blockquotes and `---` rules render in the editor and print. Tables have [their own section](#tables).
@@ -760,6 +788,7 @@ The PDF is drawn by the same renderer as the editor, so what you see is what pri
 | `Alt+↑` / `Alt+↓` | Move the line, or the selected lines, up / down with their children |
 | `Alt+↑` / `Alt+↓` on an Outline heading | Move its whole section up / down |
 | `Alt+←` / `Alt+→` on an Outline heading | Raise / lower the level of its whole section |
+| `F2` | Rename the open paper |
 | `F2` / `Delete` on an Outline heading | Rename it / delete its whole section |
 | `Delete` or `Backspace` with lines selected | Delete them and everything under them |
 | `Enter` | Split the line at the cursor; the new line keeps its indentation |

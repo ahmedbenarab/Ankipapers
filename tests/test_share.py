@@ -72,6 +72,17 @@ class ShareRoundTrip(unittest.TestCase):
         self.assertEqual(set(media), {"probe.png", "valve.png"})
         self.assertEqual(media["probe.png"], PNG)
 
+    def test_several_papers_with_the_same_title_all_arrive(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = str(pathlib.Path(d) / "s.zip")
+            papers = [{"id": i, "title": "Notes", "content": f"[x](ap://{o}#b)", "folder_path": f}
+                      for i, o, f in (("a", "b", "One"), ("b", "a", "Two"))]
+            self.assertEqual(build_share(out, papers, d)["papers"], 2)
+            manifest, texts, _ = read_share(out)
+            got = plan_import(manifest, texts, set(), {})
+            self.assertEqual([(p["id"], p["content"]) for p in got],
+                             [("a", "[x](ap://b#b)"), ("b", "[x](ap://a#b)")])
+
     def test_import_renames_clashing_pictures_and_keeps_links(self):
         out = str(pathlib.Path(self.tmp.name) / "share.zip")
         build_share(out, self.papers(), str(self.media), kind="folder", root_folder="Med/Ultrasound")

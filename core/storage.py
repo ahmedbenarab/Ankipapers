@@ -27,6 +27,7 @@ from .qbank import (
 COLLECTION_PAPERS_KEY = "ankipapers.papers.v1"
 COLLECTION_FOLDERS_KEY = "ankipapers.folders.v1"
 COLLECTION_SOURCE_LINKS_KEY = "ankipapers.source_links.v1"
+COLLECTION_TEMPLATES_KEY = "ankipapers.templates.v1"
 COLLECTION_MIGRATION_KEY = "ankipapers.migrated_to_collection.v1"
 
 _BLOCK_ID_SUFFIX_RE = re.compile(
@@ -136,6 +137,20 @@ def _collection_set(key: str, value: Any) -> bool:
         return True
     except Exception:
         return False
+
+
+def load_own_templates() -> Any:
+    """The user's paper templates (core/templates.py). Raises if they can't be
+    read, so saving one never writes over the others."""
+    col = _get_collection()
+    if not col:
+        raise StorageError("the Anki collection is not available")
+    return _collection_get_strict(col, COLLECTION_TEMPLATES_KEY)
+
+
+def save_own_templates(templates: List[Dict[str, Any]]) -> None:
+    if not _collection_set(COLLECTION_TEMPLATES_KEY, templates):
+        raise StorageError("could not write the templates to the collection")
 
 
 def _collection_get_strict(col, key: str) -> Any:
