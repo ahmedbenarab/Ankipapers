@@ -721,7 +721,7 @@ export default function GuideWindow({ topic: topicProp = 'start', onTopicChange,
                 <Ref code="Ctrl+Shift+C" tone="key">
                   Hides the selected text as a cloze with the next number. Add Alt to use
                   the line's highest number again, so both are hidden on one card. These
-                  are the keys Anki's own editor uses. On the toolbar: c+ and C ØΔ.
+                  are the keys Anki's own editor uses. On the toolbar: c+ and c=.
                 </Ref>
                 <Ref code="Select text" tone="key">
                   In the line you are editing, shows a small toolbar right over it:

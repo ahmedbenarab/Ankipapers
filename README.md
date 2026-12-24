@@ -101,7 +101,7 @@ Your papers are **plain markdown files on your own disk**, in folders that match
 - **`Ctrl+Shift+C`** uses the next number in the line, so each cloze gets its own card.
 - **`Ctrl+Alt+Shift+C`** uses the line's highest number again, so both are hidden on one card.
 - **With nothing selected** it puts in an empty cloze with the cursor inside it. On text that is already a cloze, it takes the cloze off.
-- **The rest of the line is left alone:** bullets, heading marks and spaces stay outside the braces, and it won't put a cloze inside another. The `c+` (next number) and `C ØΔ` (same number) toolbar buttons work the same way.
+- **The rest of the line is left alone:** bullets, heading marks and spaces stay outside the braces, and it won't put a cloze inside another. The `c+` (next number) and `c=` (same number) toolbar buttons work the same way.
 
 **Formatting where you're looking.** Select text in the line you're editing and a small toolbar appears right over it: bold, italic, underline, strikethrough, subscript, superscript, code, math, cloze, numbered cloze and link.
 - **Buttons switch off as well as on:** a format that is already there is highlighted, and pressing it again takes it off. That now works for strikethrough, code, math and clozes too, here and on the main toolbar.

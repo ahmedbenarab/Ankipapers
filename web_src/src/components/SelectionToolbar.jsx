@@ -13,7 +13,7 @@ const BUTTONS = [
   { action: 'inlineCode', icon: Code, title: 'Inline code' },
   { action: 'math', icon: Sigma, title: 'Inline math ($...$)' },
   'sep',
-  { action: 'sameCloze', label: 'C ØΔ', title: 'Hide this text with the same cloze number (Ctrl+Alt+Shift+C)', className: 'accent-pink fmt-btn-wide' },
+  { action: 'sameCloze', label: 'c=', title: 'Hide this text with the same cloze number (Ctrl+Alt+Shift+C)', className: 'accent-pink' },
   { action: 'multiCloze', label: 'c+', title: 'Hide this text as the next cloze number (Ctrl+Shift+C)', className: 'accent-pink' },
   'sep',
   { action: 'link', icon: Link2, title: 'Link to a paper or heading' },

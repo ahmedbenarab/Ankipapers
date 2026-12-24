@@ -3297,7 +3297,7 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
         return
       }
       // The next cloze number (Ctrl+Shift+C) or the same one again
-      // (C ØΔ, Ctrl+Alt+Shift+C). Returns a message when it can't be done.
+      // (c=, Ctrl+Alt+Shift+C). Returns a message when it can't be done.
       case 'multiCloze':
       case 'sameCloze': {
         if (codeLineMap(lines).has(focusedIndex)) return 'Code blocks can’t hold clozes'

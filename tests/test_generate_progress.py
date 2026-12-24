@@ -48,7 +48,7 @@ class GenerateProgress(unittest.TestCase):
         self.assertEqual(self.run_paper("just text")[2], [(0, 0)])
 
     def test_same_number_clozes_share_a_card(self):
-        # What the C ØΔ and c+ buttons write.
+        # What the c= and c+ buttons write.
         paper, _counts, _seen = self.run_paper("{{c1::a}} and {{c1::b}}\n{{c1::a}} and {{c2::b}}")
         self.assertEqual([len(self.col.get_note(r.anki_note_id).cards()) for r in paper.card_refs], [1, 2])
 

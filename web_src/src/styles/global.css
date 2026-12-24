@@ -590,7 +590,6 @@ body.is-sidebar-snapping .sidebar-resizer { background: var(--orange); }
 .fmt-btn:active { background: var(--bg-active); color: var(--text-primary); }
 .fmt-btn.accent-green { color: var(--green); }
 .fmt-btn.accent-green:hover { color: var(--green-light); }
-.fmt-btn.fmt-btn-wide { width: auto; padding: 0 5px; white-space: nowrap; }
 .fmt-btn.accent-pink { color: var(--pink); }
 .fmt-btn.accent-pink:hover { color: var(--pink); filter: brightness(1.2); }
 .fmt-btn.accent-blue { color: var(--reversible); }
