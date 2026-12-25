@@ -57,11 +57,6 @@ const formatActions = {
   },
   basicCard: (ta) => insertAtCursor(ta, 'Question >> Answer'),
   reversibleCard: (ta) => insertAtCursor(ta, 'Term <> Definition'),
-  cloze: (ta) => {
-    const sel = getSelection(ta)
-    if (sel) { wrapSelection(ta, '{{', '}}') }
-    else { insertAtCursor(ta, '{{cloze text}}') }
-  },
   multiCloze: (ta) => clozeInTextarea(ta, false),
   sameCloze: (ta) => clozeInTextarea(ta, true),
   insertTable: (ta) => insertAtCursor(ta, '\n| Column 1 | Column 2 |\n| --- | --- |\n| Value 1 | Value 2 |\n'),

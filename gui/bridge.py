@@ -20,7 +20,7 @@ import urllib.request
 from urllib.parse import urlparse
 import html
 
-from aqt.qt import QFileDialog, QApplication, QImage, QTimer, QBuffer, QIODevice
+from aqt.qt import QFileDialog, QApplication, QEventLoop, QImage, QTimer, QBuffer, QIODevice
 from aqt import mw
 
 from ..core.paper import Paper
@@ -134,6 +134,7 @@ class AnkiPapersBridge(AISourcesMixin, OcclusionMixin, FeynmanMixin):
         # main webview to render a temporary print page (self.parent()-style
         # access used to come from being a QObject child; now given explicitly).
         self.window = window
+        self._generating = False
         self._dispatch = {
             "list_papers": self.list_papers,
             "load_paper": self.load_paper,
@@ -277,14 +278,8 @@ class AnkiPapersBridge(AISourcesMixin, OcclusionMixin, FeynmanMixin):
         try:
             title = args.get("title", "")
             folder_path = args.get("folder_path", "")
-            body = None
-            if args.get("template_id"):
-                found = [t for t in templates.list_templates(load_own_templates()) if t["id"] == args["template_id"]]
-                if not found:
-                    return {"error": "That template no longer exists."}
-                body = found[0]["content"]
             paper = Paper(title=title, folder_path=folder_path)
-            paper.content = templates.start_content(title, body)
+            paper.content = f"# {title}\n\n"
             save_paper(paper)
             # A chapter of a folder's book or course waiting for this title
             # gets linked to the new paper.
@@ -296,11 +291,10 @@ class AnkiPapersBridge(AISourcesMixin, OcclusionMixin, FeynmanMixin):
 
     def get_templates(self, args):
         try:
-            own = load_own_templates()
-        except Exception:
+            return {"templates": templates.list_templates(load_own_templates())}
+        except Exception as e:
             traceback.print_exc()
-            own = []  # the built-in ones are still there
-        return {"templates": templates.list_templates(own)}
+            return {"error": str(e)}
 
     def save_template(self, args):
         """Save a paper's text (as it is on screen) as one of the user's templates."""
@@ -381,11 +375,47 @@ class AnkiPapersBridge(AISourcesMixin, OcclusionMixin, FeynmanMixin):
             traceback.print_exc()
             return {"error": str(e)}
 
+    def _generate_progress(self):
+        """A progress(done, total) callback that moves the page's wheel.
+
+        Generate runs on Anki's main thread, which also puts the page on
+        screen, so each report briefly lets Qt draw. Clicks and keys are held
+        back until the run ends: nothing can be edited halfway through it.
+        """
+        last = 0.0
+
+        def report(done, total):
+            nonlocal last
+            now = time.monotonic()
+            if 0 < done < total and now - last < 0.06:
+                return
+            try:
+                self.window.webview.eval(
+                    "window.ankiPapersGenerateProgress && "
+                    f"window.ankiPapersGenerateProgress({int(done)}, {int(total)})"
+                )
+                # processEvents() returns as soon as nothing is pending, which
+                # is before the page has answered with a new frame. A short
+                # loop waits for it.
+                loop = QEventLoop()
+                QTimer.singleShot(25, loop.quit)
+                loop.exec(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+            except Exception:
+                pass  # the wheel is only a display; never stop the cards for it
+            last = time.monotonic()
+
+        return report
+
     def generate_cards(self, args):
         """
         anki_edit_conflict: preserve | overwrite | abort
         abort returns error payload if conflicts exist (no collection changes).
+        progress: true to report each card to window.ankiPapersGenerateProgress.
         """
+        # Reporting progress lets Qt deliver other page messages mid-run.
+        if self._generating:
+            return {"error": "Cards are already being added to Anki"}
+        self._generating = True
         try:
             if not mw or not mw.col:
                 return {"error": "Anki collection not available"}
@@ -404,6 +434,7 @@ class AnkiPapersBridge(AISourcesMixin, OcclusionMixin, FeynmanMixin):
                     color_scheme=self._color_scheme(),
                     tag_table=table, tag_heads=heads,
                     report=report,
+                    progress=self._generate_progress() if args.get("progress") else None,
                 )
             except AnkiEditConflictAbort as ex:
                 return {
@@ -420,6 +451,8 @@ class AnkiPapersBridge(AISourcesMixin, OcclusionMixin, FeynmanMixin):
         except Exception as e:
             traceback.print_exc()
             return {"error": str(e)}
+        finally:
+            self._generating = False
 
     def preview_card(self, args):
         """The cards the line at `line` of `content` makes, as Anki will show

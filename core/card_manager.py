@@ -7,7 +7,7 @@ Manages the synchronization between paper content and the Anki collection.
 
 import re
 import uuid
-from typing import List, Tuple, Optional, Dict, Any
+from typing import List, Tuple, Optional, Dict, Any, Callable
 from .paper import Paper, CardReference
 from .parser import (
     LIST_BLOCK_SUFFIX,
@@ -1786,6 +1786,7 @@ def generate_cards(
     tag_table: Optional[Dict[str, str]] = None,
     tag_heads: Optional[List[str]] = None,
     report: Optional[Dict[str, Any]] = None,
+    progress: Optional[Callable[[int, int], None]] = None,
 ) -> Tuple[int, int, int]:
     """
     Generate/update Anki cards from a paper.
@@ -1799,6 +1800,8 @@ def generate_cards(
         off because every card they flag was cleared in Anki; the key keeps its
         old name) and "unknown_tag_lines" (lines with a uw::-style mark whose
         shortcut isn't in the table, so it tagged nothing).
+    progress: called as progress(done, total) before the first card and after
+        each one, for the loading wheel.
 
     anki_edit_conflict:
         preserve — if the paper line is unchanged but Anki was edited, leave Anki as-is.
@@ -1941,7 +1944,9 @@ def generate_cards(
         used_block_ids.add(bid)
         return bid
 
-    for card in cards:
+    for done, card in enumerate(cards):
+        if progress:
+            progress(done, len(cards))
         if card.card_type == "list":
             _assign_list_item_anchors(card, pending_anchors, replaced_anchors)
         existing_ref = _resolve_existing_ref_for_card(
@@ -2077,6 +2082,9 @@ def generate_cards(
                 )
             )
             created += 1
+
+    if progress:
+        progress(len(cards), len(cards))
 
     kept = {r.anki_note_id for r in new_card_refs if r.anki_note_id}
     for old_ref in old_refs:

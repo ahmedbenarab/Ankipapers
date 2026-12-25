@@ -1099,7 +1099,7 @@ function draftPlacement(lines, at) {
 }
 
 // ─── Block Editor ───────────────────────────────────
-const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, onChange, onCardCountChange, settings, mediaDir, cardRefs, onTableEditRequest, onGoToSource, onOpenDocLink, onRequestCreateLink, onNotify, papers = [], textReplacements = null, onHistoryCheckpoint, noteStats = null, weakOnly = false, onUnsuspendNote, onVisibleLineChange, draftGroup = null, onRequestDraft, onDraftAccept, onDraftDiscard, onDraftRedo, onDraftEdit, onDraftRedraft, onDraftCancel, onOpenAiSettings, feynmanTopic = null, onInsertAction, onLinkTarget, onShowSource }, ref) {
+const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, onChange, onCardCountChange, settings, mediaDir, cardRefs, onTableEditRequest, onGoToSource, onOpenDocLink, onRequestCreateLink, onNotify, papers = [], textReplacements = null, onHistoryCheckpoint, noteStats = null, weakOnly = false, onUnsuspendNote, onVisibleLineChange, draftGroup = null, onRequestDraft, onDraftAccept, onDraftDiscard, onDraftRedo, onDraftEdit, onDraftRedraft, onDraftCancel, onOpenAiSettings, feynmanTopic = null, onInsertAction, onLinkTarget, onShowSource, emptyState = null }, ref) {
   const [focusedIndex, setFocusedIndex] = useState(null)
   const [selectedIndices, setSelectedIndices] = useState(() => new Set())
   const [selectionAnchor, setSelectionAnchor] = useState(null)
@@ -3323,26 +3323,7 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
         scheduleRestoreSelection(activeBlockInputRef, r.selStart, r.selEnd)
         return
       }
-      case 'cloze': {
-        const hasSel = selStart !== selEnd
-        if (hasSel) {
-          const r = wrapLineSegment(line, selStart, selEnd, '{{', '}}', 'cloze text')
-          const newLine = tableHead ? r.line : leadingSpaces + r.line
-          if (tableHead) lines.splice(focusedTable.start, focusedTable.end - focusedTable.start + 1, ...newLine.split('\n'))
-          else lines[focusedIndex] = storeLine(newLine)
-          onChange(lines.join('\n'))
-          scheduleRestoreSelection(activeBlockInputRef, r.selStart, r.selEnd)
-        } else {
-          line = line + ' {{cloze text}}'
-          const newLine = tableHead ? line : leadingSpaces + line
-          if (tableHead) lines.splice(focusedTable.start, focusedTable.end - focusedTable.start + 1, ...newLine.split('\n'))
-          else lines[focusedIndex] = storeLine(newLine)
-          onChange(lines.join('\n'))
-          scheduleRestoreSelection(activeBlockInputRef, line.length, line.length)
-        }
-        return
-      }
-      // The next cloze number (Ctrl+Shift+C) or the last one again
+      // The next cloze number (Ctrl+Shift+C) or the same one again
       // (Ctrl+Alt+Shift+C). Returns a message when it can't be done.
       case 'multiCloze':
       case 'sameCloze': {
@@ -3929,6 +3910,7 @@ const BlockEditor = forwardRef(function BlockEditor({ paperId = null, content, o
           onAccept={acceptDrafts} onDiscard={onDraftDiscard} onRedo={onDraftRedo}
           onEdit={onDraftEdit} onRedraft={onDraftRedraft} onCancel={onDraftCancel} onOpenSettings={onOpenAiSettings} />
       )}
+      {emptyState}
       <div className="block-editor-pad" />
       {hover && weakOf(blocks[hover.index]) && (
         <WeakSpotHover

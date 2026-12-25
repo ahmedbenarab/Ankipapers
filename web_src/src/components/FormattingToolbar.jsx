@@ -1,7 +1,7 @@
 import React from 'react'
 import { Bold, Italic, Underline, Strikethrough, Subscript, Superscript, Code, Heading, Heading1, Heading2, Heading3, List, ListOrdered, Quote, Minus, Braces, Image, Plus, Sigma, Table2, Rows3, Columns3, Type } from 'lucide-react'
 import ToolbarMenu from './ToolbarMenu'
-import { BasicCardIcon, ReversibleCardIcon, ClozeCardIcon, NextClozeIcon } from './CardIcons'
+import { BasicCardIcon, ReversibleCardIcon, SameClozeIcon, NextClozeIcon } from './CardIcons'
 
 const MAIN_TEXT = [
   { action: 'bold', icon: Bold, label: 'Bold', keys: 'Ctrl+B' },
@@ -37,8 +37,8 @@ const INSERTS = [
 const CARDS = [
   { action: 'basicCard', icon: BasicCardIcon, title: 'Basic card (>>)', className: 'accent-green' },
   { action: 'reversibleCard', icon: ReversibleCardIcon, title: 'Reversible card (<>)', className: 'accent-blue' },
-  { action: 'cloze', icon: ClozeCardIcon, title: 'Cloze card ({{ }})', className: 'accent-pink' },
-  { action: 'multiCloze', icon: NextClozeIcon, title: 'Cloze with the next number (Ctrl+Shift+C)', className: 'accent-pink' },
+  { action: 'sameCloze', icon: SameClozeIcon, title: 'Cloze with the same number, hidden together on one card (Ctrl+Alt+Shift+C)', className: 'accent-pink' },
+  { action: 'multiCloze', icon: NextClozeIcon, title: 'Cloze with the next number, on its own card (Ctrl+Shift+C)', className: 'accent-pink' },
 ]
 
 /**

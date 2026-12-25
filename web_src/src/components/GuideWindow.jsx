@@ -523,9 +523,9 @@ export default function GuideWindow({ topic: topicProp = 'start', onTopicChange,
                   scrolls sideways. Your open tabs are remembered next time.
                 </Ref>
                 <Ref code="Paper templates" tone="key">
-                  The new-paper box can start you from an outline: Disease, Drug,
-                  Clinical case, Lecture or Research article. To make your own,
-                  choose Save as template… from the toolbar&rsquo;s ⋯ menu. Write {'{name}'} in it
+                  An empty paper shows Select a template: a gallery of ready layouts,
+                  from Disease and Clinical case to Memory palace and Detective board.
+                  To make your own, choose Save as template… from the toolbar&rsquo;s ⋯ menu. Write {'{name}'} in it
                   where each new paper&rsquo;s name should go.
                 </Ref>
                 <Ref code="Select several papers" tone="key">
@@ -733,8 +733,9 @@ export default function GuideWindow({ topic: topicProp = 'start', onTopicChange,
                 </Ref>
                 <Ref code="Ctrl+Shift+C" tone="key">
                   Hides the selected text as a cloze with the next number. Add Alt to use
-                  the last number again, so both are hidden on one card. These are the
-                  keys Anki's own editor uses.
+                  the line's highest number again, so both are hidden on one card. These
+                  are the keys Anki's own editor uses. On the toolbar, the card with a +
+                  is the next number and the card with an = is the same one.
                 </Ref>
                 <Ref code="Select text" tone="key">
                   In the line you are editing, shows a small toolbar right over it:
