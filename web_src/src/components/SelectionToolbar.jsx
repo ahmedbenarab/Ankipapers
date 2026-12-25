@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Bold, Italic, Underline, Strikethrough, Subscript, Superscript, Code, Sigma, Link2 } from 'lucide-react'
-import { ClozeCardIcon, NextClozeIcon } from './CardIcons'
+import { SameClozeIcon, NextClozeIcon } from './CardIcons'
 import { formatsAround, clozeWouldNest, trimSelection } from '../blockFormat'
 
 const BUTTONS = [
@@ -14,7 +14,7 @@ const BUTTONS = [
   { action: 'inlineCode', icon: Code, title: 'Inline code' },
   { action: 'math', icon: Sigma, title: 'Inline math ($...$)' },
   'sep',
-  { action: 'cloze', icon: ClozeCardIcon, title: 'Hide this text (cloze)', className: 'accent-pink' },
+  { action: 'sameCloze', icon: SameClozeIcon, title: 'Hide this text with the same cloze number (Ctrl+Alt+Shift+C)', className: 'accent-pink' },
   { action: 'multiCloze', icon: NextClozeIcon, title: 'Hide this text as the next cloze number (Ctrl+Shift+C)', className: 'accent-pink' },
   'sep',
   { action: 'link', icon: Link2, title: 'Link to a paper or heading' },
@@ -172,7 +172,7 @@ export default function SelectionToolbar({ inputRef, areaRef, content, onFormat,
       {BUTTONS.map((b, i) => {
         if (b === 'sep') return <div key={i} className="fmt-sep" />
         const Icon = b.icon
-        const on = active.has(b.action)
+        const on = active.has(b.action === 'sameCloze' ? 'cloze' : b.action)
         const off = nests && /cloze/i.test(b.action)
         return (
           <button

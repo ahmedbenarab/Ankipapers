@@ -18,6 +18,8 @@ import Sidebar from './components/Sidebar'
 import EditorHeader from './components/EditorHeader'
 import TabBar from './components/TabBar'
 import SourceEditor from './components/SourceEditor'
+import TemplateGallery, { EmptyPaper } from './components/TemplateGallery'
+import { isEmptyPaper, withTemplate } from './templates'
 import { NewPaperDialog, RenameDialog, SaveTemplateDialog } from './components/NameDialog'
 import BlockEditor from './components/BlockEditor'
 import BottomToolbar from './components/BottomToolbar'
@@ -39,6 +41,7 @@ import ChangeReview from './components/ChangeReview'
 import { TimerDonePopup } from './components/ToolbarTimer'
 import CardPreview from './components/CardPreview'
 import { timer } from './timerStore'
+import GenerateWheel from './components/GenerateWheel'
 import FolderGenerateDialog from './components/FolderGenerateDialog'
 import TableDialog from './components/TableDialog'
 import SourcesPanel from './components/SourcesPanel'
@@ -65,6 +68,10 @@ const IS_MAC = typeof navigator !== 'undefined' &&
   /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '')
 
 const SIDEBAR_DEFAULT_WIDTH = 260
+
+const TOAST_MS = 3000
+// What Add to Anki did, or why it couldn't: long enough to read, with an x.
+const RESULT_TOAST_MS = 60000
 
 // Let the folder-Generate progress dialog paint before the next paper: each
 // Generate holds Anki's main thread until it returns. Never waits on animation
@@ -159,6 +166,11 @@ export default function App() {
   const [decks, setDecks] = useState([])
   const [viewMode, setViewMode] = useState('blocks') // 'blocks' or 'source'
   const [toast, setToast] = useState(null)
+  // Add to Anki's outcome has a box of its own, so a passing "Saved" message
+  // neither replaces it nor cuts its time short.
+  const [resultToast, setResultToast] = useState(null)
+  // The loading wheel: null | { phase: 'checking' | 'adding' | 'finishing', done, total }
+  const [genProgress, setGenProgress] = useState(null)
   const [cardCounts, setCardCounts] = useState({ basic: 0, reversible: 0, cloze: 0 })
   const [showSettings, setShowSettings] = useState(false)
   // The guide's window, and the topic it reopens on.
@@ -397,12 +409,12 @@ export default function App() {
     if (tabs[next] !== paperRef.current?.id) handleSelectPaper(tabs[next])
   }, [handleSelectPaper])
 
-  const handleCreatePaper = useCallback(async (title, folderPath = '', templateId = '') => {
+  const handleCreatePaper = useCallback(async (title, folderPath = '') => {
     // Save what's open first, as switching papers does — otherwise unsaved
     // edits (and the title shown on its tab) would be lost.
     const current = paperRef.current
     if (current) await persistPaper(await reconcileBacklinks(current))
-    const newPaper = await createPaper(title, folderPath, templateId)
+    const newPaper = await createPaper(title, folderPath)
     if (newPaper?.error) { showToast(`Couldn't create the paper: ${newPaper.error}`, 'error'); return }
     await refreshPapers()
     addTab(newPaper.id, current?.id)
@@ -413,7 +425,6 @@ export default function App() {
     setActivePaperId(newPaper.id)
     markSaved(newPaper)
     linkBaselineRef.current = { id: newPaper.id, content: newPaper.content }
-    showToast('Paper created', 'success')
   }, [refreshPapers, addTab, persistPaper, reconcileBacklinks, pushNav, markSaved, history, handleHistoryCheckpoint])
 
   // The box that asks for a name: { folder } for a new paper, { id, name } to
@@ -432,6 +443,11 @@ export default function App() {
     const template = current && (!id || current.id === id) ? current : papersRef.current.find((p) => p.id === id)
     if (template) setNaming({ template })
   }, [])
+
+  // The template gallery, for the open paper.
+  const [showTemplates, setShowTemplates] = useState(false)
+  const openTemplates = useCallback(() => setShowTemplates(true), [])
+  const closeTemplates = useCallback(() => setShowTemplates(false), [])
 
   // Removes a tab from the strip and returns the tab that should take its
   // place when it was the active one (the right-hand neighbor, else the
@@ -535,6 +551,16 @@ export default function App() {
     clearTimeout(historyTimerRef.current)
     historyTimerRef.current = setTimeout(() => history.push(newContent), 400)
   }, [history])
+
+  const handleUseTemplate = useCallback((template) => {
+    const current = paperRef.current
+    if (!current) return
+    handleHistoryCheckpoint()
+    const content = withTemplate(current.content, current.title, template.content)
+    handleContentChange(content)
+    handleHistoryCheckpoint(content)
+    showToast(`Added the template “${template.name}”`, 'success')
+  }, [handleContentChange, handleHistoryCheckpoint])
 
   const stepHistory = useCallback((dir) => {
     handleHistoryCheckpoint()
@@ -1127,10 +1153,27 @@ export default function App() {
 
   const handleCardCountChange = useCallback((counts) => { setCardCounts(counts) }, [])
 
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type })
-    setTimeout(() => setToast(null), 3000)
-  }
+  // Each message is a new object, so its timer starts over with it and an
+  // earlier message's timer can't close a later one.
+  const showToast = (message, type = 'success') => setToast({ message, type })
+  const showResult = (message, type = 'success') => setResultToast({ message, type })
+  useEffect(() => {
+    if (!toast) return undefined
+    const t = setTimeout(() => setToast(null), TOAST_MS)
+    return () => clearTimeout(t)
+  }, [toast])
+  useEffect(() => {
+    if (!resultToast) return undefined
+    const t = setTimeout(() => setResultToast(null), RESULT_TOAST_MS)
+    return () => clearTimeout(t)
+  }, [resultToast])
+
+  // Called by gui/bridge.py as each card is written.
+  useEffect(() => {
+    window.ankiPapersGenerateProgress = (done, total) => setGenProgress((p) => (
+      p && { phase: done < total ? 'adding' : 'finishing', done, total }))
+    return () => { delete window.ankiPapersGenerateProgress }
+  }, [])
   toastRef.current = showToast
 
   const handleDraftFromEditor = useCallback(() => {
@@ -1202,26 +1245,29 @@ export default function App() {
   // Generate always saves first, then generates. The busy lock keeps the Save
   // button disabled for the whole operation.
   const runGenerateWithPolicy = useCallback(async (policy) => {
-    const paper = paperRef.current
-    if (!paper || isBusyRef.current) return
+    if (!paperRef.current || isBusyRef.current) return
     setBusy(true, 'generating')
+    setResultToast(null)
+    setGenProgress({ phase: 'checking', done: 0, total: 0 })
     try {
+      await letPaint()
+      const paper = paperRef.current
       const saved = await persistPaper(await reconcileBacklinks(paper))
       if (saved && saved.error) {
-        showToast(`Save failed, so no cards were added: ${saved.error}`, 'error')
+        showResult(`Save failed, so no cards were added: ${saved.error}`, 'error')
         return
       }
-      const result = await generateCards(paper.id, policy)
+      const result = await generateCards(paper.id, policy, true)
       await refreshPapers()
       if (result.error === 'anki_edit_conflicts') {
-        showToast(
+        showResult(
           `Cards not added: ${result.conflicts?.length ?? 0} card(s) edited in Anki (Settings: stop on conflict)`,
           'error'
         )
         return
       }
       if (result.error) {
-        showToast(`Error: ${result.error}`, 'error')
+        showResult(`Error: ${result.error}`, 'error')
         return
       }
       const reloaded = await loadPaper(paper.id)
@@ -1254,11 +1300,12 @@ export default function App() {
       if (unknown.length) {
         parts.push(`${unknown.length === 1 ? `“${unknown[0]}” uses a tag shortcut` : `${unknown.length} lines use tag shortcuts`} not in Settings, so ${unknown.length === 1 ? 'it was' : 'they were'} not tagged`)
       }
-      showToast(parts.join(', '), unknown.length ? 'error' : 'success')
+      showResult(parts.join(', '), unknown.length ? 'error' : 'success')
     } catch (e) {
-      showToast(`Adding cards to Anki failed: ${e?.message || e}`, 'error')
+      showResult(`Adding cards to Anki failed: ${e?.message || e}`, 'error')
     } finally {
       setBusy(false)
+      setGenProgress(null)
     }
   }, [refreshPapers, setBusy, persistPaper, reconcileBacklinks, markSaved, history, handleHistoryCheckpoint])
 
@@ -1333,24 +1380,34 @@ export default function App() {
   }, [paper, noteStats, weakMarkersOn, settings.show_suspended_cards])
 
   const handleGenerate = useCallback(async () => {
-    const paper = paperRef.current
-    if (!paper || isBusyRef.current) return
-    
+    if (!paperRef.current || isBusyRef.current) return
+
+    // The wheel covers the page while the cards are checked. It steps aside for
+    // the review or a question, and runGenerateWithPolicy brings it back.
+    const startChecking = async () => {
+      setBusy(true, 'generating')
+      setResultToast(null)
+      setGenProgress({ phase: 'checking', done: 0, total: 0 })
+      await letPaint()
+    }
+    const stopChecking = () => { setBusy(false); setGenProgress(null) }
+
     const mode = settings.anki_edit_conflict || 'ask'
     // Show what would change first (core/change_review.py), unless there is
     // nothing to show or Settings asks for it only when cards would go.
     const when = settings.review_before_adding || 'always'
     if (when !== 'never') {
-      setBusy(true, 'generating')
       try {
+        await startChecking()
+        const paper = paperRef.current
         const saved = await persistPaper(paper)
         if (saved?.error) {
-          showToast(`Save failed, so no cards were added: ${saved.error}`, 'error')
+          showResult(`Save failed, so no cards were added: ${saved.error}`, 'error')
           return
         }
         const review = await reviewChanges(paper.id)
         if (review.error) {
-          showToast(`Could not review the changes, so no cards were added: ${review.error}`, 'error')
+          showResult(`Could not review the changes, so no cards were added: ${review.error}`, 'error')
           return
         }
         const removes = review.removed.length > 0 || review.updated.some((u) => u.cards_removed)
@@ -1361,28 +1418,32 @@ export default function App() {
           return
         }
       } catch (e) {
-        showToast(`Could not review the changes, so no cards were added: ${e?.message || e}`, 'error')
+        showResult(`Could not review the changes, so no cards were added: ${e?.message || e}`, 'error')
         return
       } finally {
-        setBusy(false)
+        stopChecking()
       }
     }
     if (mode === 'ask') {
-      setBusy(true, 'generating')
       let hasConflict = false
       try {
+        await startChecking()
+        const paper = paperRef.current
         await persistPaper(paper)
         const chk = await checkAnkiEditConflicts(paper.id)
         if (chk.error) {
-          showToast(`Error: ${chk.error}`, 'error')
+          showResult(`Error: ${chk.error}`, 'error')
           return
         }
         if (chk.conflicts?.length > 0) {
           setGenerateConflict(chk.conflicts)
           hasConflict = true
         }
+      } catch (e) {
+        showResult(`Adding cards to Anki failed: ${e?.message || e}`, 'error')
+        return
       } finally {
-        setBusy(false) // Must unlock here so the user can click the modal
+        stopChecking() // Must unlock here so the user can click the modal
       }
       
       if (hasConflict) return // Stop execution, wait for modal interaction
@@ -2017,7 +2078,7 @@ export default function App() {
       }
 
       // Cloze, with the keys Anki's own editor uses: Ctrl+Shift+C for the next
-      // number, with Alt for the last one again. Alt changes e.key on some
+      // number, with Alt for the same one again. Alt changes e.key on some
       // keyboards, so then the physical key counts.
       if ((e.ctrlKey || e.metaKey) && e.shiftKey
           && (/^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === 'c' : e.code === 'KeyC')
@@ -2134,6 +2195,7 @@ export default function App() {
       { id: 'markdown', label: 'Export as Markdown', words: 'md text', run: handleExportMarkdown },
       { id: 'share', label: 'Share this paper', words: 'zip send pictures', run: handleSharePaper },
       { id: 'rename', label: 'Rename this paper', words: 'name title change edit', keys: 'F2', run: () => askRename() },
+      { id: 'use-template', label: 'Select a template', words: 'insert layout outline gallery', run: openTemplates },
       { id: 'template', label: 'Save this paper as a template', words: 'outline reuse', run: () => askSaveTemplate() },
       { id: 'close', label: 'Close this tab', words: 'paper', run: () => handleCloseTab(paper.id) },
       { id: 'undo', label: 'Undo', keys: 'Ctrl+Z', deep: true, run: handleUndo },
@@ -2142,7 +2204,7 @@ export default function App() {
     ]
     return [
       ...forPaper,
-      { id: 'new', label: 'New paper', words: 'create add template', run: () => askNewPaper(paper?.folder_path) },
+      { id: 'new', label: 'New paper', words: 'create add', run: () => askNewPaper(paper?.folder_path) },
       { id: 'import', label: 'Import Markdown or a shared paper', words: 'open file zip', run: handleImportMarkdown },
       { id: 'graph', label: 'Open the link graph', words: 'map network', run: () => setShowGraph(true) },
       { id: 'browser', label: `${showWebBrowser ? 'Hide' : 'Show'} web browser`, words: 'internet', run: toggleWebBrowser },
@@ -2242,6 +2304,7 @@ export default function App() {
               onShare={handleSharePaper}
               onRename={() => askRename()}
               onSaveTemplate={() => askSaveTemplate()}
+              onChooseTemplate={openTemplates}
               aiEnabled={aiOn}
               onDraftCards={handleDraftFromEditor}
               onFocusMode={() => changeFocus(true)}
@@ -2330,6 +2393,7 @@ export default function App() {
                   onInsertAction={handleFormat}
                   onLinkTarget={linkTo}
                   onShowSource={showInSource}
+                  emptyState={isEmptyPaper(paper.content) && !draftGroup ? <EmptyPaper onSelect={openTemplates} /> : null}
                 />
               )}
             </div>
@@ -2520,7 +2584,11 @@ export default function App() {
       {naming && (naming.template ? <SaveTemplateDialog paper={naming.template} onNotify={showToast} onClose={closeNaming} />
         : naming.id ? <RenameDialog name={naming.name} onClose={closeNaming} onRename={(name) => handleRenamePaper(naming.id, name)} />
           : <NewPaperDialog folder={naming.folder} onClose={closeNaming}
-              onCreate={(name, templateId) => handleCreatePaper(name, naming.folder, templateId)} />)}
+              onCreate={(name) => handleCreatePaper(name, naming.folder)} />)}
+
+      {showTemplates && paper && (
+        <TemplateGallery title={paper.title} empty={isEmptyPaper(paper.content)} onUse={handleUseTemplate} onClose={closeTemplates} />
+      )}
 
       {linkRequest && (
         <LinkPicker
@@ -2540,7 +2608,13 @@ export default function App() {
           onClose={() => setTableDialog(null)}
         />
       )}
-      {toast && <Toast message={toast.message} type={toast.type} />}
+      {genProgress && <GenerateWheel {...genProgress} />}
+      {(toast || resultToast) && (
+        <div className="toast-stack">
+          {resultToast && <Toast message={resultToast.message} type={resultToast.type} onClose={() => setResultToast(null)} />}
+          {toast && <Toast message={toast.message} type={toast.type} />}
+        </div>
+      )}
       <TimerDonePopup />
     </div>
   )

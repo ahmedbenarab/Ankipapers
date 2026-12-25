@@ -121,7 +121,7 @@ const LINE_MARKER_RE = /^\s*(?:(?:#{1,6}|[-*+>]|&&|\d+\.)\s+)?/
 
 /**
  * Make the selection (a-b of `text`) a numbered cloze: the next number in its
- * line, or with `same` the last number used there, so both hide on one card.
+ * line, or with `same` the highest number there again, so both hide on one card.
  * Nothing selected leaves an empty one to type in; a cloze already right around
  * the selection comes off. The line's marker, its hidden comments and the
  * spaces at the selection's ends stay outside. Returns { line, selStart,
@@ -145,8 +145,8 @@ export function clozeText(text, a, b, same = false) {
     end = from + trimmed.end
   }
   if (clozeWouldNest(row, start - from, end - from)) return { error: 'Part of this is already a cloze' }
-  const used = [...row.matchAll(/\{\{c(\d+)::/g)].map((m) => Number(m[1]))
-  const n = same ? used[used.length - 1] || 1 : Math.max(0, ...used) + 1
+  const highest = Math.max(0, ...[...row.matchAll(/\{\{c(\d+)::/g)].map((m) => Number(m[1])))
+  const n = same ? highest || 1 : highest + 1
   const head = `{{c${n}::`
   const at = start === end ? start + head.length : end + head.length + 2
   return { line: text.slice(0, start) + head + text.slice(start, end) + '}}' + text.slice(end), selStart: at, selEnd: at }

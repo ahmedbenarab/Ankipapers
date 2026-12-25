@@ -41,12 +41,23 @@ Your papers are **plain markdown files on your own disk**, in folders that match
 
 ## What's new
 
-**Start a paper from a template.** The new-paper box now has a **Start from** list, with a preview of each choice.
-- **Ready to use:** Disease, Drug, Clinical case, Lecture and Research article. Some of their questions already carry the paper's name, such as "What is Asthma? >>". Nothing in them becomes a card until you write the answer.
-- **To choose with the keyboard,** type the name, press `↑` or `↓`, then `Enter`. **Blank** is always first.
-- **Your own templates:** pick **Save as template…** from the toolbar's **⋯** menu, or right-click a paper in the sidebar. Keep only its headings, or all of its text. Saving under a name you already used replaces that template.
+**A cloze button that keeps the number.** The toolbar's cloze card now has an **=** in its corner, next to the one with a **+**. Select the words to hide and press one:
+- **The card with =** uses the line's highest cloze number again, so both blanks are hidden on one card: `{{c1::this}} and {{c1::that}}`.
+- **The card with +** uses the next number, so each blank gets its own card: `{{c1::this}} and {{c2::that}}`.
+- Both are also on the small toolbar over selected text, and work in the Editor and Source views. Pressing one on text that is already a cloze takes the cloze off.
+- `{{words}}` without a number still works when you type it.
+
+**A loading wheel for Add Cards to Anki.** It shows while your cards are checked, steps aside for the list of changes, then counts up as they are added: the percentage, and a line such as **Adding card 27 of 48**. Typing waits until it's done. Adding a whole folder's cards keeps its own progress bar.
+
+**Results that stay long enough to read.** What Add Cards to Anki did, or why it couldn't, now stays in the corner for 60 seconds, or until you click its **x**. Messages such as **Saved ✓** still go after 3 seconds, and no longer replace it.
+
+**Start a paper from a template.** An empty paper now shows **Select a template**: a gallery of 26 ready layouts, with a preview of each.
+- **Ready to use:** Medicine, Study, Research, Thinking, and Science & code, from Disease and Clinical case to Memory palace and Detective board. Some of their questions already carry the paper's name, such as "What is Asthma? >>". Nothing in them becomes a card until you write the answer.
+- **In a paper you've already started,** pick **Select a template…** from the toolbar's **⋯** menu. It goes below what you have written.
+- **With the keyboard:** type to search, move with the arrows, then press `Enter`.
+- **Your own templates:** pick **Save as template…** from the **⋯** menu, or right-click a paper in the sidebar. Keep only its headings, or all of its text. Saving under a name you already used replaces that template.
 - **Put `{name}` in a paper you save as a template** and each new paper shows its own name there.
-- **To delete one of yours,** point at it in the list and click its **×**. Your templates sync with your Anki collection.
+- **To delete one of yours,** select it in the gallery and click **Delete**. Your templates sync with your Anki collection.
 
 **Select several papers at once.** Point at a paper in the sidebar and tick the box beside it.
 - **Then click the others.** While anything is selected, a click selects instead of opening. `Ctrl`+click starts a selection too, and `Shift`+click takes everything in between.
@@ -127,11 +138,11 @@ Your papers are **plain markdown files on your own disk**, in folders that match
 
 **Clozes from the keyboard.** Select the words to hide and press `Ctrl+Shift+C`, as in Anki's own editor (`⌘⇧C` also works on a Mac). It works in the Editor and Source views.
 - **`Ctrl+Shift+C`** uses the next number in the line, so each cloze gets its own card.
-- **`Ctrl+Alt+Shift+C`** uses the last number again, so both are hidden on one card.
+- **`Ctrl+Alt+Shift+C`** uses the line's highest number again, so both are hidden on one card.
 - **With nothing selected** it puts in an empty cloze with the cursor inside it. On text that is already a cloze, it takes the cloze off.
-- **The rest of the line is left alone:** bullets, heading marks and spaces stay outside the braces, and it won't put a cloze inside another. The toolbar's card with a **+** works the same way.
+- **The rest of the line is left alone:** bullets, heading marks and spaces stay outside the braces, and it won't put a cloze inside another. The toolbar's cards with a **+** (next number) and an **=** (same number) work the same way.
 
-**Formatting where you're looking.** Select text in the line you're editing and a small toolbar appears right over it: bold, italic, underline, strikethrough, subscript, superscript, code, math, cloze, numbered cloze and link.
+**Formatting where you're looking.** Select text in the line you're editing and a small toolbar appears right over it: bold, italic, underline, strikethrough, subscript, superscript, code, math, both cloze buttons and link.
 - **Buttons switch off as well as on:** a format that is already there is highlighted, and pressing it again takes it off. That now works for strikethrough, code, math and clozes too, here and on the main toolbar.
 - **It stays out of the way:** it goes when you type or press `Esc`, and doesn't appear in code blocks.
 
@@ -689,7 +700,7 @@ Every result is a place, not an excerpt: one row per matching line, reading `Doc
 ## Saving and generating
 
 - **Save** (`Ctrl+S`) writes the open paper. While it runs, both toolbar buttons gray out so adding cards can't start mid-save.
-- **Add Cards to Anki** (`Ctrl+G`, called Generate Cards before) saves first, then shows what it will create, change and remove. `Enter` goes ahead (when something would be removed, click the button instead) and `Escape` cancels. Cards you edited in Anki are listed apart, with the choice to keep them or use the paper's text. If nothing would change, no list opens. Adding a whole folder's cards skips this list.
+- **Add Cards to Anki** (`Ctrl+G`, called Generate Cards before) saves first, then shows what it will create, change and remove. `Enter` goes ahead (when something would be removed, click the button instead) and `Escape` cancels. Cards you edited in Anki are listed apart, with the choice to keep them or use the paper's text. If nothing would change, no list opens. Adding a whole folder's cards skips this list. A wheel shows how many cards are done. The result stays on screen for 60 seconds, or until you click its **x**.
 - **Autosave** runs on a timer (interval configurable in Settings).
 - **Closing the window** waits for any in-flight save or card adding to finish, and asks whether to keep waiting if it is slow.
 
@@ -798,7 +809,7 @@ The PDF is drawn by the same renderer as the editor, so what you see is what pri
 | `Ctrl+5` / `Ctrl+6` | Subscript / superscript — press again to remove |
 | `Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y` | Undo / redo |
 | `Ctrl+Shift+C` | Hide the selected text as a cloze, with the next number |
-| `Ctrl+Alt+Shift+C` | The same, with the last number used in the line |
+| `Ctrl+Alt+Shift+C` | The same, with the line's highest number again |
 | `/` on an empty line | Open the insert menu (Editor view) |
 | `Esc` with text selected | Hide the toolbar over it |
 | `Ctrl+F` / `Ctrl+H` | Find / find and replace in the open paper (`⌘F` also finds on a Mac) |

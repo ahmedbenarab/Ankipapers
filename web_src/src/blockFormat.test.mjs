@@ -47,6 +47,7 @@ test('makes numbered clozes', () => {
   assert.equal(cz('the [heart ]pumps'), 'the {{c1::heart}}^ pumps')
   assert.equal(cz('{{c1::a}} {{c3::b}} [c]'), '{{c1::a}} {{c3::b}} {{c4::c}}^')
   assert.equal(cz('{{c1::a}} {{c2::b}} [c]', true), '{{c1::a}} {{c2::b}} {{c2::c}}^')
+  assert.equal(cz('{{c2::a}} {{c1::b}} [c]', true), '{{c2::a}} {{c1::b}} {{c2::c}}^')
   assert.equal(cz('[a]', true), '{{c1::a}}^')
   assert.equal(cz('at [10:30]'), 'at {{c1::10:30}}^')
   assert.equal(cz('a [] b'), 'a {{c1::^}} b')

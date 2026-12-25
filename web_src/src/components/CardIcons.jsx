@@ -39,3 +39,12 @@ export const NextClozeIcon = (props) => (
     <path className="card-icon-mark" d="M18.5 14.5v7M15 18h7" />
   </CardIcon>
 )
+
+/** The same, with the same number: hidden together with the last one. */
+export const SameClozeIcon = (props) => (
+  <CardIcon {...props} outline={<path d="M21.5 11V7.5a3 3 0 0 0-3-3h-13a3 3 0 0 0-3 3v9a3 3 0 0 0 3 3h7" />}>
+    <path d="M7 9.2h10" />
+    <rect className="card-icon-mark is-solid" x="6.9" y="13.3" width="4.2" height="2.2" rx="1.1" />
+    <path className="card-icon-mark" d="M15 16.2h7M15 19.8h7" />
+  </CardIcon>
+)
